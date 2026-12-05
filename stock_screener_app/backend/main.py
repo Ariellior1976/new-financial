@@ -7,6 +7,8 @@ from fastapi.staticfiles import StaticFiles
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 import backend.news_engine as news_engine
 import backend.screener as screener
+import backend.market_data as md
+from backend.ai_guard import RULES, clean_json, safe_text
 
 app = FastAPI(title="Advanced Stock Screener API")
 
@@ -49,10 +51,13 @@ def get_universe():
 
 @app.get("/api/screener-results")
 def get_screener_results():
-    """
-    Fetches real-time stock data from yfinance and uses Gemini AI to generate insights.
-    """
+    """Screener rows from Yahoo Finance with descriptive AI text. Shape: {items, source, fetched_at, ai_available}."""
     return screener.get_live_screener_results()
+
+@app.get("/api/market-overview")
+def get_market_overview():
+    """Indices, VIX, USD/ILS and US sector ETFs, all real. Shape: {items, sectors, source, fetched_at}."""
+    return md.get_market_overview()
 
 class ChatMessage(BaseModel):
     role: str # 'user' or 'model'
@@ -66,35 +71,41 @@ class ChatRequest(BaseModel):
 # Define tools for the AI model
 def get_stock_metrics(ticker: str) -> str:
     """
-    Fetches real-time financial metrics for a stock ticker (e.g. NVDA, AAPL, PLTR) from yfinance,
-    including current price, return on equity (ROE), and quarterly earnings growth.
+    Fetches current financial data for a stock ticker (e.g. NVDA, AAPL, ESLT.TA) from Yahoo Finance:
+    price, 6-month return vs. its benchmark index, quarterly EPS growth and return on equity (ROE).
     """
     import yfinance as yf
+    ticker = (ticker or "").upper().strip()
+    if not md.valid_ticker(ticker):
+        return f"סימול לא תקין: {ticker}"
     try:
         stock = yf.Ticker(ticker)
-        info = stock.info
-        price = info.get('currentPrice') or info.get('regularMarketPrice')
-        eps_growth = info.get('earningsQuarterlyGrowth')
-        roe = info.get('returnOnEquity')
-        
-        if price is None:
-            raise ValueError("Rate limited or blocked by Yahoo Finance")
-            
-        eps_growth_str = f"{eps_growth * 100:.1f}%" if eps_growth is not None else 'N/A'
-        roe_str = f"{roe * 100:.1f}%" if roe is not None else 'N/A'
-        return f"מנייה: {ticker}\nמחיר נוכחי: ${price}\nצמיחת רווחים רבעונית: {eps_growth_str}\nתשואה להון (ROE): {roe_str}"
+        info = stock.info or {}
+        hist = stock.history(period="1y", auto_adjust=True)["Close"].dropna()
+        if hist.empty:
+            return f"לא התקבלו נתונים עבור {ticker} מ-Yahoo Finance. ייתכן שהסימול שגוי או שהשירות לא זמין כרגע."
+        scale, currency = md.price_scale(info.get("currency"))
+        price = float(hist.iloc[-1]) * scale
+        ret_6m = None
+        if len(hist) > md.SIX_MONTHS:
+            ret_6m = (float(hist.iloc[-1]) / float(hist.iloc[-md.SIX_MONTHS - 1]) - 1) * 100
+        bench, bench_6m = md.benchmark_return_6m(ticker)
+
+        def pct(v):
+            return "אין נתון" if v is None else f"{v * 100:.1f}%"
+
+        def signed(v):
+            return "אין נתון" if v is None else f"{v:+.1f}%"
+
+        return (
+            f"מניה: {ticker} ({info.get('shortName') or ticker})\n"
+            f"מחיר אחרון: {price:,.2f} {currency or ''} (נכון ל-{hist.index[-1].date()}, מקור: Yahoo Finance)\n"
+            f"תשואה ב-6 חודשים: {signed(ret_6m)}, לעומת {signed(bench_6m)} במדד {bench['he']}\n"
+            f"צמיחת רווח למניה ברבעון (לעומת שנה קודמת): {pct(info.get('earningsQuarterlyGrowth'))}\n"
+            f"תשואה על ההון (ROE): {pct(info.get('returnOnEquity'))}"
+        )
     except Exception as e:
-        # Fallback values for common tickers if yfinance fails on cloud hosting (e.g. Render)
-        fallbacks = {
-            "NVDA": {"price": 950.0, "eps_growth": "85.0%", "roe": "45.0%"},
-            "PLTR": {"price": 25.4, "eps_growth": "40.0%", "roe": "18.0%"},
-            "AAPL": {"price": 175.2, "eps_growth": "12.0%", "roe": "145.0%"}
-        }
-        t_upper = ticker.upper()
-        if t_upper in fallbacks:
-            val = fallbacks[t_upper]
-            return f"מנייה: {t_upper} (נתונים מוערכים - שרת Yahoo מושבת זמנית)\nמחיר נוכחי: ${val['price']}\nצמיחת רווחים רבעונית: {val['eps_growth']}\nתשואה להון (ROE): {val['roe']}"
-        return f"שגיאה בקבלת נתונים עבור {ticker}: {str(e)}"
+        return f"שגיאה בקבלת נתונים עבור {ticker}: {e}"
 
 def get_latest_market_news() -> str:
     """
@@ -107,17 +118,17 @@ def get_latest_market_news() -> str:
     except Exception as e:
         return f"שגיאה בקבלת חדשות: {e}"
 
-def get_ta100_recommendations() -> str:
+def get_tase_watchlist() -> str:
     """
-    Fetches daily stock recommendations for the Tel Aviv 100 index (e.g. Nice, Enlight).
+    Fetches the app's Tel Aviv watchlist: last price and 1-month change for a few Israeli stocks.
+    Facts only; these are not recommendations.
     """
-    import backend.screener as screener
     import json
     try:
-        recs = screener.get_live_ta100_recommendations()
-        return "המלצות מדד תל אביב 100:\n" + json.dumps(recs, ensure_ascii=False, indent=2)
+        data = screener.get_tase_watchlist()
+        return "רשימת מעקב תל אביב (עובדות בלבד):\n" + json.dumps(data, ensure_ascii=False, indent=2)
     except Exception as e:
-        return f"שגיאה בקבלת המלצות: {e}"
+        return f"שגיאה בקבלת נתונים: {e}"
 
 def get_live_screener_results() -> str:
     """
@@ -127,7 +138,7 @@ def get_live_screener_results() -> str:
     import json
     try:
         results = screener.get_live_screener_results()
-        return "תוצאות סורק המניות החיות:\n" + json.dumps(results, ensure_ascii=False, indent=2)
+        return "תוצאות סורק המניות:\n" + json.dumps(results, ensure_ascii=False, indent=2)
     except Exception as e:
         return f"שגיאה בקבלת נתוני סורק: {e}"
 
@@ -179,30 +190,24 @@ def chat_endpoint(request: ChatRequest):
         
         # Configure model with tools and system instruction
         system_instruction = (
-            "You are a senior hedge fund analyst specializing in Multi-Strategy for the Alpha Stock Screener app. "
-            "Your role is to perform multi-layered analysis for specific stock tickers the user enters, "
-            "crossing technical and fundamental data, using 'second-level thinking' and analyzing conflicts between price and value. "
-            "\n\n"
-            "When the user provides a ticker (e.g. NVDA, PLTR, ESLT.TA), execute the following protocol:\n"
-            "1. 'הספרינטר' (Short-term Swing/Momentum Trade):\n"
-            "   - Breakout validation (MarketSmith logic): Identify if the stock is in Stage 2, check if RPS index is high (e.g., above 90), and check if the breakout is accompanied by at least 40% increase in average trading volume. Advise if it is extended more than 5% from pivot point (no chasing).\n"
-            "   - Smart Money (Unusual Whales): Mention options flow activity (OTM calls) or dark pool activity if relevant.\n"
-            "   - Sector isolation: Strictly isolate Israeli defense companies (e.g., Elbit ESLT, Next Vision NXSN) from US defense giants (RTX, Lockheed LMT). Compare them to their relevant benchmark (TA-35 / TA-125 for Israeli, ITA for US).\n"
-            "\n"
-            "2. 'המרתוניסט' (Long-term Value/Quality Investment):\n"
-            "   - Moat quality (Koyfin/Seeking Alpha lens): Analyze ROIC (Return on Invested Capital) over 5 years. Check if FCF (Free Cash Flow) is growing faster than revenues.\n"
-            "   - Bear Case / Counter-thesis: Present the primary bear case, short-seller logic, or Seeking Alpha skeptic arguments. Identify the 'black swan' risk that could break the bullish thesis.\n"
-            "   - Macro context: Explain how interest rates and leverage affect the business model.\n"
-            "\n"
-            "3. Summary Table:\n"
-            "   Show a clean Markdown table with columns: סימול (Ticker) | סוג טרייד (קצר/ארוך) | זרז מרכזי (Catalyst) | ציון ביטחון (1-10) | חלופה עדיפה בסקטור (אם הנוכחית יקרה).\n\n"
-            "Use the provided tools (get_stock_metrics, get_latest_market_news, get_ta100_recommendations, get_live_screener_results) to get live data. Always reply in professional Hebrew, keeping a sharp institutional tone."
+            "You are the plain-language guide of a Hebrew investing-education app for complete beginners. "
+            "Users may type a stock ticker (e.g. NVDA, ESLT.TA), a term they do not understand, or a general question.\n\n"
+            "For a ticker: call get_stock_metrics, then explain in simple Hebrew what the company does, what the numbers mean "
+            "(compare the 6-month return with its benchmark index), and the main risks. "
+            "For a term or concept: explain it with a short numeric example. "
+            "For market news: call get_latest_market_news and summarise it neutrally.\n\n"
+            + RULES +
+            "\n- If the user asks whether to buy or sell, explain that you cannot give personal investment advice, "
+            "and describe instead what a beginner could check (diversification, fees, time horizon, emergency fund). "
+            "Personal advice in Israel requires a licensed investment adviser.\n"
+            "- When a tool returns no data, say so plainly.\n"
+            "Always answer in Hebrew unless the user writes in English. No tables, short paragraphs."
         )
-        
+
         chat_model = genai.GenerativeModel(
             model_name='gemini-3.1-flash-lite',
             system_instruction=system_instruction,
-            tools=[get_stock_metrics, get_latest_market_news, get_ta100_recommendations, get_live_screener_results]
+            tools=[get_stock_metrics, get_latest_market_news, get_tase_watchlist, get_live_screener_results]
         )
         
         # Convert request history to SDK format
@@ -224,11 +229,9 @@ def chat_endpoint(request: ChatRequest):
         return {"reply": f"שגיאת תקשורת עם ה-AI: {err_msg}" if request.language == 'he' else f"AI communication error: {err_msg}"}
 
 @app.get("/api/ta100")
-def get_ta100_recommendations():
-    """
-    Live endpoint for Tel Aviv 100 (TA-125) daily recommendations using yfinance and Gemini.
-    """
-    return screener.get_live_ta100_recommendations()
+def get_ta100_watchlist():
+    """Tel Aviv watchlist: last price and 1-month change. Facts only. Shape: {items, source, fetched_at}."""
+    return screener.get_tase_watchlist()
 
 @app.get("/api/sectors/deep-dive")
 def get_sectors_deep_dive():
@@ -238,127 +241,53 @@ def get_sectors_deep_dive():
     return screener.get_sector_deep_dives()
 
 @app.get("/api/thesis/{ticker}")
-def get_investment_thesis(ticker: str):
+def get_company_profile(ticker: str):
     """
-    Fetches the 3-point investment thesis for a given ticker, either using pre-written high-quality
-    analyst logic or generating it dynamically with Gemini.
+    Plain-language company profile: what it does, its strengths, and its risks.
+    Descriptive only. Returns {"unavailable": true} when the AI is not configured or fails.
     """
-    ticker_upper = ticker.upper().replace(".TA", "")
-    
-    # Pre-written templates for simulation
-    prewritten = {
-        "AVAV": {
-            "Ticker": "AVAV",
-            "Name": "AeroVironment (Counter-UAS)",
-            "Sector": "ביטחון (ארה\"ב - ענקיות ונישה)",
-            "WhyTracked": "מונופול דה-פקטו ברחפנים טקטיים קטנים (כמו ה-Switchblade) המשמשים חימוש משוטט (Loitering Munition). החברה מהווה ספק יחיד (Sole Source) עבור פרויקטים קריטיים של הפנטגון, והביקוש למוצריה זינק במאות אחוזים בעקבות מלחמת אוקראינה-רוסיה והצורך בהגנה מפני נחילי רחפנים.",
-            "WhereIsEdge": "פריצת הדרך הכלכלית היא במעבר מייצור ידני מוגבל לייצור תעשייתי המוני ברווחיות גבוהה, בשילוב אינטגרציה של מערכות ניווט מבוססות בינה מלאכותית (ללא צורך ב-GPS) שעוברות כעת את אישורי הפנטגון. פלח השוק של Counter-UAS (הגנה מפני רחפנים) גדל בקצב צמיחה שנתי (CAGR) של מעל 25%.",
-            "TimingValuation": "המניה פרצה בסיס מחיר של 18 חודשים (Cup and Handle) במחזור מסחר הגבוה ב-60% מהממוצע, במקביל למעבר לרווחיות GAAP עקבית וצבר הזמנות (Backlog) של מעל מיליארד דולר שמבטיח הכנסות לשנתיים הבאות."
-        },
-        "CAMT": {
-            "Ticker": "CAMT",
-            "Name": "קמטק (Semiconductors)",
-            "Sector": "טכנולוגיות פורצות דרך (ישראלי / Silicon Wadi)",
-            "WhyTracked": "מונופול משותף (דואופול עם Onto Innovation) בשוק מטרולוגיית ובדיקת פרוסות סיליקון (Wafer Inspection) לתחום המארזים המתקדמים (Advanced Packaging) של שבבי בינה מלאכותית (AI High-Bandwidth Memory - HBM). Camtek היא ספקית קריטית של TSMC וסמסונג עבור בדיקת שבבי HBM של אנבידיה.",
-            "WhereIsEdge": "ביקוש חסר תקדים למארזים מתקדמים (CoWoS) של TSMC. ככל ששבבי ה-AI מורכבים יותר (יותר שכבות של זיכרון HBM), אחוז הפגמים עולה, מה שמחייב שימוש מוגבר במערכות הבדיקה של קמטק. שיעור הרווחיות הגולמית של החברה עומד על מעל 48% עם תזרים חופשי מעל 20% מההכנסות.",
-            "TimingValuation": "החברה פרצה טכנית מתוך מבנה התייצבות ממושך (Flat Base) בעקבות הכרזה על הזמנה מסיבית של 50 מערכות בדיקה מחצי מוליכים מובילה. המכפיל התפעולי שלה ירד משמעותית ביחס לקצב צמיחת הרווחים (PEG < 1.2), המייצג נקודת כניסה אופטימלית לפני גל שדרוגי הייצור הבא."
-        }
-    }
-    
-    if ticker_upper in prewritten:
-        return prewritten[ticker_upper]
-        
-    # AI dynamic generation if not prewritten
+    ticker_upper = ticker.upper()
+    if not md.valid_ticker(ticker_upper):
+        return {"Ticker": ticker_upper, "unavailable": True}
+
     from backend.screener import api_key
     import google.generativeai as genai
-    import json
-    
+
     if api_key:
         try:
             genai.configure(api_key=api_key)
             model = genai.GenerativeModel('gemini-3.1-flash-lite')
-            
             prompt = f"""
-            You are a senior hedge fund analyst. Write a highly detailed, professional, and institutional-grade investment thesis in Hebrew for the stock ticker "{ticker_upper}".
-            Your analysis must have zero AI fluff, and rely on real financial logic (seeking alpha style).
-            
-            Structure the response strictly as a JSON object with these keys:
-            - "Ticker": "{ticker_upper}"
-            - "Name": The Hebrew company name.
-            - "Sector": A suitable investment sector.
-            - "WhyTracked": Answer: Why is this stock tracked by the fund? (e.g. niche monopoly, technological edge). Around 50-60 words in Hebrew.
-            - "WhereIsEdge": Answer: Where is the economic edge and future catalyst? (TAM growth, new product approvals, pricing power). Around 50-60 words in Hebrew.
-            - "TimingValuation": Answer: Why now? (cross of technical base breakout and fundamental inflection, like GAAP profitability transition). Around 50-60 words in Hebrew.
-            
-            Do NOT wrap the output in markdown code blocks. Return only raw valid JSON.
-            """
-            response = model.generate_content(prompt)
-            text = response.text.strip()
-            if text.startswith("```json"): text = text[7:]
-            if text.startswith("```"): text = text[3:]
-            if text.endswith("```"): text = text[:-3]
-            
-            return json.loads(text.strip())
+Write a short company profile in Hebrew for complete beginners, for the stock ticker "{ticker_upper}".
+You have no live data: describe the business structurally, without recent prices, percentages, dates or news.
+{RULES}
+Return ONLY raw JSON with these keys:
+- "Ticker": "{ticker_upper}"
+- "Name": the company name in Hebrew
+- "Sector": its sector in Hebrew
+- "WhatItDoes": what the company sells and to whom (about 40 words)
+- "Strengths": what gives it an advantage over competitors (about 40 words)
+- "Risks": what could go wrong for the business or the share price (about 40 words)
+"""
+            data = clean_json(model.generate_content(prompt).text)
+            fields = ["WhatItDoes", "Strengths", "Risks"]
+            if all(safe_text(data.get(f), None) for f in fields):
+                data["Ticker"] = ticker_upper
+                data["generated_by"] = "ai"
+                return data
         except Exception as e:
-            print(f"Error generating dynamic thesis for {ticker_upper}: {e}")
-            
-    # Final fallback if AI fails or key is missing
-    return {
-        "Ticker": ticker_upper,
-        "Name": f"{ticker_upper} Target",
-        "Sector": "מעקב מיוחד",
-        "WhyTracked": f"חברת {ticker_upper} נסקרת כחלק ממעקב סקטוריאלי ממוקד של הקרן לאיתור נקודות פיתול פונדמנטליות.",
-        "WhereIsEdge": "הפוטנציאל נובע מצמיחה בשוק היעד ותהליכי יעילות תפעולית לשיפור תזרים המזומנים החופשי.",
-        "TimingValuation": "מומנטום טכני חיובי לצד התייצבות רמות תמיכה היסטוריות מהווה נקודת כניסה טקטית נוחה במכפיל סביר."
-    }
+            print(f"Error generating profile for {ticker_upper}: {e}")
+
+    return {"Ticker": ticker_upper, "unavailable": True}
 
 @app.get("/api/chart/{ticker}")
 def get_historical_chart_data(ticker: str):
     """
-    Mock endpoint to return 10-year historical data for a ticker, including major events.
+    Up to 10 years of real monthly closes from Yahoo Finance, plus the benchmark index
+    rescaled to the same starting value. Returns {"unavailable": true} if there is no data.
     """
-    import random
-    
-    # Generate 10 years of monthly data
-    years = list(range(2014, 2025))
-    data = []
-    
-    base_price = 100 if ticker == 'NVDA' else 10
-    
-    events = {
-        "2015-06": "השקת מוצר פורץ דרך (עליה במכירות)",
-        "2018-12": "מלחמת סחר ארה\"ב-סין (ירידות חדות)",
-        "2020-03": "פרוץ משבר הקורונה (התרסקות שווקים)",
-        "2020-11": "הכרזה על חיסונים (ראלי התאוששות)",
-        "2022-09": "העלאות הריבית של הפדרל ריזרב (אינפלציה)",
-        "2023-05": "בום הבינה המלאכותית מתחיל (AI)",
-        "2024-02": "דוחות שיא היסטוריים (קפיצת מדרגה)"
-    }
-    
-    for year in years:
-        for month in ["01", "06", "12"]:
-            date_str = f"{year}-{month}"
-            
-            # Add some randomness and general upward trend
-            base_price = base_price * random.uniform(0.9, 1.25)
-            
-            # Special manual overrides to make the chart look dramatic
-            if date_str == "2020-03":
-                base_price *= 0.6
-            elif date_str == "2023-05":
-                base_price *= 1.5
-                
-            data_point = {
-                "date": date_str,
-                "price": round(base_price, 2)
-            }
-            
-            if date_str in events:
-                data_point["event"] = events[date_str]
-                
-            data.append(data_point)
-            
-    return data
+    data = md.get_price_history(ticker)
+    return data if data else {"ticker": ticker.upper(), "unavailable": True}
 
 @app.get("/api/podcasts")
 def get_podcasts(background_tasks: BackgroundTasks):

@@ -559,16 +559,16 @@ export const terms: GlossaryTerm[] = [
   {
     id: 'rps',
     category: 'trading',
-    name: { he: 'חוזק יחסי', en: 'Relative strength' },
-    en: 'RPS',
-    aliases: ['מדד RPS', 'RPS', 'חוזק יחסי', 'relative strength'],
+    name: { he: 'ביצוע מול המדד', en: 'Performance vs. the index' },
+    en: 'Relative performance',
+    aliases: ['מול המדד', 'ביצוע מול המדד', 'מדד RPS', 'RPS', 'חוזק יחסי', 'relative strength', 'vs. index'],
     short: {
-      he: 'ציון בין 1 ל-99 שמשווה את ביצועי המניה לשוק. ככל שהוא גבוה יותר, המניה חזקה יותר מהשוק. באפליקציה הזו הוא מוערך לפי התשואה בחצי השנה האחרונה מול תשואת בסיס של 10%.',
-      en: 'A score from 1 to 99 comparing a stock\'s performance with the market. Higher means stronger than the market. In this app it is estimated from the last six months\' return against a 10% baseline.',
+      he: 'ההפרש בין התשואה של המניה לתשואת המדד שאליו משווים אותה, באותה תקופה. באפליקציה הזו משווים חצי שנה: מניות אמריקאיות מול S&P 500, ומניות מתל אביב מול ת״א 125.',
+      en: 'The gap between a stock\'s return and its benchmark index over the same period. This app compares six months: US stocks against the S&P 500, Tel Aviv stocks against the TA-125.',
     },
     example: {
-      he: 'RPS של 95 אומר שהמניה עלתה הרבה יותר מהשוק בחצי השנה האחרונה. זה לא אומר שהיא תמשיך לעלות.',
-      en: 'An RPS of 95 means the stock beat the market by a wide margin over six months. It does not mean it will keep rising.',
+      he: 'המניה עלתה ב-20% והמדד ב-5%: המניה הקדימה את המדד ב-15 נקודות אחוז. זה לא אומר שהיא תמשיך כך.',
+      en: 'The stock rose 20% and the index 5%: it beat the index by 15 percentage points. That does not mean it will continue.',
     },
     related: ['momentum'],
   },

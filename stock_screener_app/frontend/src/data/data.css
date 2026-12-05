@@ -1,0 +1,99 @@
+/* Real-data UI: source stamps, empty states, watchlist and trend colours. */
+
+.data-stamp {
+  margin: 0.6rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  opacity: 0.9;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: var(--text-muted);
+}
+.empty-state h3 { color: var(--text-main); margin: 0.75rem 0 0.5rem; }
+.empty-state p { margin: 0; line-height: 1.6; }
+
+.empty-note {
+  color: var(--text-muted);
+  line-height: 1.6;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.empty-note.small { font-size: 0.85rem; }
+
+.sidebar-item-value-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; }
+.rtl .sidebar-item-value-stack { align-items: flex-start; }
+.sidebar-item-num { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-main); }
+.sidebar-item-value { font-variant-numeric: tabular-nums; }
+.vix-calm { color: var(--success); }
+.vix-elevated { color: var(--warning); }
+.vix-stressed { color: var(--danger); }
+
+.watch-item {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.04);
+}
+.watch-item:hover { border-color: var(--accent); }
+.watch-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.watch-item-row { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.9rem; }
+.watch-item-row.muted { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; }
+.watch-item-note { font-size: 0.72rem; color: var(--text-muted); margin-top: 0.3rem; }
+.watch-change { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.up { color: var(--success); }
+.down { color: var(--danger); }
+.metric-value.up, .info-value.up { color: var(--success); }
+.metric-value.down, .info-value.down { color: var(--danger); }
+
+.stock-card-title { display: flex; flex-direction: column; gap: 0.15rem; }
+.stock-card-name { font-size: 0.85rem; color: var(--text-muted); }
+
+/* Trend badges: neutral colours, no "buy" green */
+.alert-badge.trend-uptrend_volume,
+.alert-badge.trend-uptrend_strong { background: rgba(59, 130, 246, 0.15); color: var(--accent); border-color: var(--accent); }
+.alert-badge.trend-uptrend_weak,
+.alert-badge.trend-no_uptrend,
+.alert-badge.trend-insufficient { background: rgba(148, 163, 184, 0.15); color: var(--text-muted); border-color: var(--panel-border); }
+
+.profile-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: bold;
+  font-size: 1.05rem;
+  color: var(--text-main);
+  border-bottom: 1px solid var(--panel-border);
+  padding-bottom: 0.4rem;
+  margin: 0 0 0.5rem;
+}
+.profile-section-title.risk { color: var(--danger); }
+.profile-section-text { font-size: 0.95rem; line-height: 1.6; color: var(--text-main); margin: 0 0 1.4rem; }
+
+.chart-summary { line-height: 1.7; margin: 0 0 1rem; color: var(--text-main); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-content { animation: none; padding-left: 1rem; }
+}
+
+.alert-badge[class*='trend-'] { animation: none; box-shadow: none; text-transform: none; letter-spacing: 0; }
+
+/* Signed numbers must read left-to-right inside RTL text, or "-1.5%" shows as "1.5%-". */
+.sidebar-item-value, .sidebar-item-num, .metric-value, .info-value, .watch-change,
+.watch-item-row.muted span:last-child, .ticker-item span, .stock-change, .stock-card-name {
+  unicode-bidi: isolate;
+}
+.sidebar-item-value, .sidebar-item-num, .metric-value, .info-value, .watch-change, .ticker-item span:last-child, .stock-change {
+  direction: ltr;
+}
+.rtl .metric-value, .rtl .info-value { text-align: right; }
