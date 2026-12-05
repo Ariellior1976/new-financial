@@ -1,5 +1,12 @@
 # Claude instructions
 
+## Skill scouting on every task (user request)
+
+For every new task request, before doing the work, load the `skill-scout` skill
+(`.claude/skills/skill-scout/SKILL.md`): find the 7 best skills for the task on
+skills.sh, demo what each does on this task, and wait for the user to pick one.
+Skip only for quick questions or follow-ups on a task whose skill was already chosen.
+
 ## Animation, video, editing and presentations
 
 When a request involves animation, motion, video, media editing or presentations,
