@@ -213,3 +213,43 @@ def get_price_history(ticker: str) -> dict | None:
         }
 
     return cached(f"history:{ticker}", _fetch, ttl=timedelta(hours=6), ok=lambda d: d is not None)
+
+
+# ---------------------------------------------------------------- quotes for the virtual portfolio
+FX_SYMBOL = "ILS=X"  # shekels per dollar
+TASE_INDICES = {"TA35.TA", "TA90.TA", "^TA125.TA", "TA125.TA"}
+
+
+def quote_currency(symbol: str) -> tuple[float, str | None]:
+    """Scale and currency without a slow per-symbol info call.
+    Tel Aviv securities trade in agorot; everything else we allow is a US listing in dollars."""
+    if symbol.startswith("^") or symbol in TASE_INDICES or symbol == FX_SYMBOL:
+        return 1.0, None
+    if symbol.endswith(".TA"):
+        return 0.01, "ILS"
+    return 1.0, "USD"
+
+
+def get_quotes(symbols: list[str]) -> dict:
+    """Latest price for each symbol plus USD/ILS and both benchmark indices, in one request."""
+    wanted = sorted({s.upper() for s in symbols if valid_ticker(s)})[:40]
+    extra = [FX_SYMBOL, BENCHMARKS["us"]["symbol"], BENCHMARKS["il"]["symbol"]]
+
+    def _fetch():
+        closes = _closes(wanted + [s for s in extra if s not in wanted], period="5d")
+        quotes = {}
+        for s in wanted:
+            series = closes.get(s)
+            if series is None:
+                continue
+            st = _stats(series)
+            scale, currency = quote_currency(s)
+            quotes[s] = {"price": round(st["last"] * scale, 4), "currency": currency,
+                         "change_pct": st["change_pct"], "as_of": st["as_of"]}
+        idx = {k: (float(closes[b["symbol"]].iloc[-1]) if b["symbol"] in closes else None) for k, b in BENCHMARKS.items()}
+        fx = float(closes[FX_SYMBOL].iloc[-1]) if FX_SYMBOL in closes else None
+        return {"quotes": quotes, "usd_ils": fx, "index": idx, "benchmarks": BENCHMARKS,
+                "source": SOURCE, "fetched_at": now_iso()}
+
+    return cached("quotes:" + ",".join(wanted), _fetch, ttl=timedelta(minutes=5),
+                  ok=lambda d: d["usd_ils"] is not None and all(v is not None for v in d["index"].values()))

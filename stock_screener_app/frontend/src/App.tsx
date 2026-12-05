@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff } from 'lucide-react';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet } from 'lucide-react';
 import './index.css';
 import Onboarding from './onboarding/Onboarding';
 import GlossaryProvider from './glossary/GlossaryProvider';
@@ -14,6 +14,9 @@ import PriceChartModal from './data/PriceChartModal';
 import SecurityCard from './data/SecurityCard';
 import SecuritySearch from './data/SecuritySearch';
 import { useEscapeClose } from './data/useEscapeClose';
+import PortfolioView from './portfolio/PortfolioView';
+import TradeDialog, { type TradeRequest } from './portfolio/TradeDialog';
+import './portfolio/portfolio.css';
 import { fmtNum, fmtPct, fmtPrice, noData, tone, trendLabels, vixLabels } from './data/format';
 import { hasItems, isObj, type CompanyProfile, type MarketOverview, type ScreenerResponse, type ScreenerItem, type WatchlistResponse } from './data/types';
 
@@ -157,6 +160,9 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   );
   // Security card (stock or fund page)
   const [cardTicker, setCardTicker] = useState<string | null>(null);
+  // Virtual portfolio and its trade dialog
+  const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const [tradeReq, setTradeReq] = useState<TradeRequest | null>(null);
 
   // Audio Player State
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -385,6 +391,8 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
 
   const openChartModal = (ticker: string) => setChartTicker(ticker);
   const closeCard = useCallback(() => setCardTicker(null), []);
+  const closePortfolio = useCallback(() => setPortfolioOpen(false), []);
+  const closeTrade = useCallback(() => setTradeReq(null), []);
 
   const openProfileModal = async (ticker: string) => {
     setSelectedProfile(null);
@@ -418,6 +426,10 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         <button className="glossary-btn-modern" onClick={() => glossary.openPanel()} aria-label={lang === 'he' ? 'מילון מושגים' : 'Glossary'}>
           <BookOpen size={16} />
           <span className="top-btn-label">{lang === 'he' ? 'מילון מושגים' : 'Glossary'}</span>
+        </button>
+        <button className="portfolio-btn-modern" onClick={() => setPortfolioOpen(true)} aria-label={lang === 'he' ? 'התיק הווירטואלי' : 'Virtual portfolio'}>
+          <Wallet size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'התיק הווירטואלי' : 'Virtual portfolio'}</span>
         </button>
         <button className="profile-btn-modern" onClick={() => setOnboardingOpen(true)}>
           <UserRound size={16} />
@@ -753,6 +765,11 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         )}
       </div>
 
+      {/* Virtual portfolio (under the card, so a card opened from it shows on top) */}
+      {portfolioOpen && (
+        <PortfolioView lang={lang} onClose={closePortfolio} onOpenCard={setCardTicker} onTrade={setTradeReq} />
+      )}
+
       {/* Security card: opened from the feed, the watchlist, the sector rows and the search box */}
       {cardTicker && (
         <SecurityCard
@@ -763,11 +780,15 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
           onOpenChart={openChartModal}
           onOpenProfile={openProfileModal}
           extraRisk={getBearCase(cardTicker)}
+          onTrade={setTradeReq}
         />
       )}
 
       {/* Price history modal (real data) */}
       {chartTicker && <PriceChartModal ticker={chartTicker} lang={lang} onClose={() => setChartTicker(null)} />}
+
+      {/* Virtual trade, on top of the card or the portfolio */}
+      {tradeReq && <TradeDialog key={`${tradeReq.symbol}-${tradeReq.side}`} {...tradeReq} lang={lang} onClose={closeTrade} />}
 
       {/* Company profile modal (descriptive, AI-written) */}
       {profileModalOpen && (

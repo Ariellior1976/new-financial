@@ -9,6 +9,7 @@ import AutoTerms from '../glossary/AutoTerms';
 import Term from '../glossary/Term';
 import { loadProfile } from '../onboarding/questions';
 import { useEscapeClose } from './useEscapeClose';
+import { usePortfolio } from '../portfolio/store';
 
 interface Props {
   ticker: string;
@@ -18,6 +19,7 @@ interface Props {
   onOpenProfile?: (ticker: string) => void;
   /** Hand-written risk notes for this security, if the app has any. */
   extraRisk?: string | null;
+  onTrade?: (req: { symbol: string; name: string; side: 'buy' | 'sell'; kind?: string }) => void;
 }
 
 const typeLabel = (t: SecurityCardData['type'], lang: Lang) =>
@@ -84,7 +86,8 @@ function Fact({ label, value, explain, valueTone }: { label: React.ReactNode; va
 }
 
 /** One page per stock or fund: what it is, how it did against its index, how bumpy it is, and the basic numbers. */
-export default function SecurityCard({ ticker, lang, onClose, onOpenChart, onOpenProfile, extraRisk }: Props) {
+export default function SecurityCard({ ticker, lang, onClose, onOpenChart, onOpenProfile, extraRisk, onTrade }: Props) {
+  const held = usePortfolio()?.holdings[ticker.toUpperCase()]?.qty ?? 0;
   const he = lang === 'he';
   const [data, setData] = useState<SecurityCardData | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
@@ -137,6 +140,23 @@ export default function SecurityCard({ ticker, lang, onClose, onOpenChart, onOpe
                     {fmtPct(data.change_pct, lang, 2)} {he ? 'היום' : 'today'}
                   </span>
                 )}
+              </div>
+            )}
+            {data && onTrade && data.type !== 'INDEX' && data.price !== null && (
+              <div className="sc-trade">
+                <button type="button" className="mini-btn" onClick={() => onTrade({ symbol: data.ticker, name: data.name, side: 'buy', kind: data.type })}>
+                  {he ? 'קנייה וירטואלית' : 'Virtual buy'}
+                </button>
+                {held > 0 && (
+                  <button type="button" className="mini-btn" onClick={() => onTrade({ symbol: data.ticker, name: data.name, side: 'sell', kind: data.type })}>
+                    {he ? 'מכירה וירטואלית' : 'Virtual sell'}
+                  </button>
+                )}
+                <span className="sc-note">
+                  {held > 0
+                    ? he ? `בתיק הווירטואלי שלך: ${held} יחידות` : `In your virtual portfolio: ${held} units`
+                    : he ? 'תרגול בכסף לא אמיתי' : 'Practice with pretend money'}
+                </span>
               </div>
             )}
           </div>

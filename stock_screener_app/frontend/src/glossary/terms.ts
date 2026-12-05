@@ -758,6 +758,30 @@ export const terms: GlossaryTerm[] = [
     related: ['compound', 'index-fund', 'commission'],
   },
   {
+    id: 'average-cost',
+    category: 'costs',
+    name: { he: 'מחיר עלות ממוצע', en: 'Average cost' },
+    en: 'Average cost',
+    aliases: ['מחיר עלות', 'מחיר העלות', 'average cost'],
+    short: {
+      he: 'כמה שילמת בממוצע על כל יחידה, כולל עמלות. אם קנית פעמיים במחירים שונים, הממוצע נמצא ביניהם. לפיו מחשבים את הרווח או ההפסד.',
+      en: 'What you paid per unit on average, commissions included. Buy twice at different prices and the average sits between them. Gain or loss is measured from it.',
+    },
+    related: ['commission', 'realized-gain'],
+  },
+  {
+    id: 'realized-gain',
+    category: 'costs',
+    name: { he: 'רווח ממומש', en: 'Realized gain' },
+    en: 'Realized gain',
+    aliases: ['רווח ממומש', 'הפסד ממומש', 'realized gain', 'realized loss'],
+    short: {
+      he: 'רווח או הפסד שנוצר כשמוכרים. כל עוד לא מכרת, הרווח הוא "על הנייר" ויכול להשתנות. על רווח ממומש משלמים מס רווח הון.',
+      en: 'The gain or loss locked in when you sell. Until you sell it is only "on paper" and can change. Capital gains tax is paid on realized gains.',
+    },
+    related: ['capital-gains-tax', 'average-cost'],
+  },
+  {
     id: 'commission',
     category: 'costs',
     name: { he: 'עמלת קנייה ומכירה', en: 'Trading commission' },
