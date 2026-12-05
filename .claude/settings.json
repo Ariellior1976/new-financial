@@ -1,10 +1,35 @@
 {
   "extraKnownMarketplaces": {
-    "hyperframes": { "source": { "source": "github", "repo": "heygen-com/hyperframes" } },
-    "ppt-master": { "source": { "source": "github", "repo": "hugohe3/ppt-master" } },
-    "taste-skill": { "source": { "source": "github", "repo": "Leonxlnx/taste-skill" } },
-    "impeccable": { "source": { "source": "github", "repo": "pbakaus/impeccable" } },
-    "claude-plugins-official": { "source": { "source": "github", "repo": "anthropics/claude-plugins-official" } }
+    "hyperframes": {
+      "source": {
+        "source": "github",
+        "repo": "heygen-com/hyperframes"
+      }
+    },
+    "ppt-master": {
+      "source": {
+        "source": "github",
+        "repo": "hugohe3/ppt-master"
+      }
+    },
+    "taste-skill": {
+      "source": {
+        "source": "github",
+        "repo": "Leonxlnx/taste-skill"
+      }
+    },
+    "impeccable": {
+      "source": {
+        "source": "github",
+        "repo": "pbakaus/impeccable"
+      }
+    },
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    }
   },
   "enabledPlugins": {
     "hyperframes@hyperframes": true,
@@ -17,7 +42,11 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/ppt-master-deps.sh\"" }
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/cloud-plugins.sh\"",
+            "timeout": 300
+          }
         ]
       }
     ]
