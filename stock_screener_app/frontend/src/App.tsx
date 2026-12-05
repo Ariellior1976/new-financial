@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, PieChart, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info } from 'lucide-react';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, PieChart, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceDot, CartesianGrid } from 'recharts';
 import './index.css';
+import Onboarding from './onboarding/Onboarding';
+import { loadProfile, profileText, SKIP_KEY, type StoredProfile } from './onboarding/questions';
 
 interface ScreenerResult {
   Ticker: string;
@@ -200,6 +202,12 @@ function App() {
   const [chartLoading, setChartLoading] = useState(false);
 
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  // Investor onboarding questionnaire: shown on first visit, reopenable from the top bar
+  const [investorProfile, setInvestorProfile] = useState<StoredProfile | null>(() => loadProfile());
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(
+    () => !loadProfile() && !localStorage.getItem(SKIP_KEY)
+  );
   const [selectedStock, setSelectedStock] = useState<ScreenerResult | null>(null);
 
   // Audio Player State
@@ -458,7 +466,27 @@ function App() {
         <button className="lang-btn-modern" onClick={toggleLang}>
           <Globe size={16} /> <span>{t.langToggle}</span>
         </button>
+        <button className="profile-btn-modern" onClick={() => setOnboardingOpen(true)}>
+          <UserRound size={16} />
+          <span>
+            {investorProfile
+              ? `${lang === 'he' ? 'הפרופיל שלי' : 'My profile'}: ${profileText[investorProfile.profile].name[lang]}`
+              : lang === 'he' ? 'שאלון היכרות' : 'Get started'}
+          </span>
+        </button>
       </div>
+
+      {onboardingOpen && (
+        <Onboarding
+          lang={lang}
+          onToggleLang={toggleLang}
+          existing={investorProfile}
+          onDone={profile => {
+            if (profile) setInvestorProfile(profile);
+            setOnboardingOpen(false);
+          }}
+        />
+      )}
 
       {/* Top Ticker Tape */}
       <div className="ticker-tape-container">
