@@ -1,9 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, PieChart, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound } from 'lucide-react';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, PieChart, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceDot, CartesianGrid } from 'recharts';
 import './index.css';
 import Onboarding from './onboarding/Onboarding';
+import GlossaryProvider from './glossary/GlossaryProvider';
+import { useGlossary } from './glossary/context';
+import Term from './glossary/Term';
+import AutoTerms from './glossary/AutoTerms';
 import { loadProfile, profileText, SKIP_KEY, type StoredProfile } from './onboarding/questions';
 
 interface ScreenerResult {
@@ -178,7 +182,8 @@ const CustomTooltip = ({ active, payload, label, t }: any) => {
   return null;
 };
 
-function App() {
+function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispatch<React.SetStateAction<'he' | 'en'>> }) {
+  const glossary = useGlossary();
   const [results, setResults] = useState<ScreenerResult[]>([]);
   const [ta100Results, setTa100Results] = useState<TA100Recommendation[]>([]);
   const [deepDiveSectors, setDeepDiveSectors] = useState<DeepDiveSector[]>([]);
@@ -187,7 +192,6 @@ function App() {
   const [countdown, setCountdown] = useState("");
   const [loading, setLoading] = useState(true);
   const [universeCount, setUniverseCount] = useState(0);
-  const [lang, setLang] = useState<'he' | 'en'>('he');
 
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -466,9 +470,13 @@ function App() {
         <button className="lang-btn-modern" onClick={toggleLang}>
           <Globe size={16} /> <span>{t.langToggle}</span>
         </button>
+        <button className="glossary-btn-modern" onClick={() => glossary.openPanel()} aria-label={lang === 'he' ? 'מילון מושגים' : 'Glossary'}>
+          <BookOpen size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'מילון מושגים' : 'Glossary'}</span>
+        </button>
         <button className="profile-btn-modern" onClick={() => setOnboardingOpen(true)}>
           <UserRound size={16} />
-          <span>
+          <span className="top-btn-label">
             {investorProfile
               ? `${lang === 'he' ? 'הפרופיל שלי' : 'My profile'}: ${profileText[investorProfile.profile].name[lang]}`
               : lang === 'he' ? 'שאלון היכרות' : 'Get started'}
@@ -512,20 +520,20 @@ function App() {
           <h3 className="sidebar-title"><ActivityIcon size={16} style={{display:'inline', marginRight:'8px'}}/> {t.overview}</h3>
           <div className="sidebar-list">
             <div className="sidebar-item">
-              <span className="sidebar-item-label">S&P 500 Trend</span>
+              <span className="sidebar-item-label"><Term id="sp500">S&P 500</Term> Trend</span>
               <span className="sidebar-item-value up">Bullish</span>
             </div>
             <div className="sidebar-item">
-              <span className="sidebar-item-label">Market Volatility</span>
+              <span className="sidebar-item-label">Market <Term id="volatility">Volatility</Term></span>
               <span className="sidebar-item-value down">Low</span>
             </div>
             <div className="sidebar-item">
-              <span className="sidebar-item-label">Adv/Dec Ratio</span>
+              <span className="sidebar-item-label"><Term id="breadth">Adv/Dec Ratio</Term></span>
               <span className="sidebar-item-value up">2.4</span>
             </div>
           </div>
 
-          <h3 className="sidebar-title" style={{marginTop: '2rem'}}><TrendingUp size={16} style={{display:'inline', marginRight:'8px'}}/> {t.ta100}</h3>
+          <h3 className="sidebar-title" style={{marginTop: '2rem'}}><TrendingUp size={16} style={{display:'inline', marginRight:'8px'}}/> <AutoTerms text={t.ta100} /></h3>
           <div className="sidebar-list" style={{flex: 1, overflowY: 'auto'}}>
             {ta100Results.map(stock => (
               <div key={stock.Ticker} style={{ background: 'rgba(255,255,255,0.05)', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--panel-border)' }}>
@@ -536,7 +544,7 @@ function App() {
                   </span>
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{stock.Name}</div>
-                <div style={{ fontSize: '0.85rem', marginTop: '0.5rem', lineHeight: '1.4' }}>{stock.Reason}</div>
+                <div style={{ fontSize: '0.85rem', marginTop: '0.5rem', lineHeight: '1.4' }}><AutoTerms text={stock.Reason} /></div>
               </div>
             ))}
           </div>
@@ -571,7 +579,7 @@ function App() {
                     <span className="arrow-down">▾</span>
                   </summary>
                   <div className="podcast-script-text">
-                    {activePodcast?.script || podcasts[0].script}
+                    <AutoTerms text={activePodcast?.script || podcasts[0].script} />
                   </div>
                 </details>
 
@@ -623,21 +631,21 @@ function App() {
                         <button className="chart-btn" onClick={(e) => { e.stopPropagation(); openChartModal(stock.Ticker); }}>
                           <LineChartIcon size={16} /> {t.viewChart}
                         </button>
-                        <div className="alert-badge">{stock.Alert}</div>
+                        <div className="alert-badge"><AutoTerms text={stock.Alert} /></div>
                       </div>
                     </div>
                     
                     <div className="metrics-grid">
                       <div className="metric-box">
-                        <span className="metric-label">{t.epsGrowth}</span>
+                        <span className="metric-label"><Term id="eps-growth">{t.epsGrowth}</Term></span>
                         <span className="metric-value success">+{Math.round(stock.EPS_Growth_Qtr * 100)}%</span>
                       </div>
                       <div className="metric-box">
-                        <span className="metric-label">{t.roe}</span>
+                        <span className="metric-label"><Term id="roe">{t.roe}</Term></span>
                         <span className="metric-value">{(stock.ROE * 100).toFixed(1)}%</span>
                       </div>
                       <div className="metric-box">
-                        <span className="metric-label">{t.rps}</span>
+                        <span className="metric-label"><Term id="rps">{t.rps}</Term></span>
                         <span className="metric-value">{stock.RPS}</span>
                       </div>
                     </div>
@@ -645,12 +653,12 @@ function App() {
                     <div className="ai-summaries-container">
                       <div className="ai-summary pro">
                         <h4><TrendingUp size={16} style={{display:'inline'}}/> {t.aiSummary} (Pro)</h4>
-                        <p>{stock.AI_Summary}</p>
+                        <p><AutoTerms text={stock.AI_Summary} /></p>
                       </div>
                       {stock.Simple_Explanation ? (
                         <div className="ai-summary simple" style={{ padding: '1rem', marginTop: '1rem', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid #10b981' }}>
                           <h4 style={{ color: '#10b981', margin: '0 0 0.5rem 0' }}><Zap size={16} style={{display:'inline'}}/> TL;DR (Beginner)</h4>
-                          <p style={{ color: '#e2e8f0', fontSize: '0.9rem', margin: 0 }}>{stock.Simple_Explanation}</p>
+                          <p style={{ color: '#e2e8f0', fontSize: '0.9rem', margin: 0 }}><AutoTerms text={stock.Simple_Explanation} /></p>
                         </div>
                       ) : null}
                     </div>
@@ -668,19 +676,19 @@ function App() {
 
         {/* Right Sidebar (Analytics) */}
         <div className="glass-panel sidebar">
-          <h3 className="sidebar-title"><PieChart size={16} style={{display:'inline', marginRight:'8px'}}/> {t.sentiment}</h3>
+          <h3 className="sidebar-title"><PieChart size={16} style={{display:'inline', marginRight:'8px'}}/> <AutoTerms text={t.sentiment} /></h3>
           <div className="sidebar-list" style={{marginBottom: '2rem'}}>
             <div className="sidebar-item">
               <span className="sidebar-item-label">Retail Traders</span>
               <span className="sidebar-item-value down">Fear (34%)</span>
             </div>
             <div className="sidebar-item">
-              <span className="sidebar-item-label">Institutions</span>
+              <span className="sidebar-item-label"><Term id="institutions">Institutions</Term></span>
               <span className="sidebar-item-value up">Greed (78%)</span>
             </div>
           </div>
 
-          <h3 className="sidebar-title"><BarChart2 size={16} style={{display:'inline', marginRight:'8px'}}/> {t.sectors}</h3>
+          <h3 className="sidebar-title"><BarChart2 size={16} style={{display:'inline', marginRight:'8px'}}/> <AutoTerms text={t.sectors} /></h3>
           <div className="sidebar-list">
             <div className="sidebar-item">
               <span className="sidebar-item-label">Technology</span>
@@ -716,7 +724,7 @@ function App() {
                     <span className="expand-icon">▾</span>
                   </summary>
                   <div className="deep-dive-content">
-                    <p style={{marginBottom: '0.8rem'}}>{s.analysis}</p>
+                    <p style={{marginBottom: '0.8rem'}}><AutoTerms text={s.analysis} /></p>
                     {s.stocks && s.stocks.length > 0 && (
                       <div className="deep-dive-stocks">
                         {s.stocks.map(st => (
@@ -763,7 +771,7 @@ function App() {
               )}
               {chatMessages.map(msg => (
                 <div key={msg.id} className={`chat-message ${msg.role}`}>
-                  <div className="message-content">{msg.content}</div>
+                  <div className="message-content">{msg.role === 'ai' ? <AutoTerms text={msg.content} /> : msg.content}</div>
                 </div>
               ))}
               {isTyping && (
@@ -838,12 +846,12 @@ function App() {
                 <h4 className="section-title"><TrendingUp size={16} /> {lang === 'he' ? 'אנליזה טכנית ומומנטום (הספרינטר)' : 'Technical & Momentum Analysis'}</h4>
                 <div className="info-grid">
                   <div className="info-card">
-                    <span className="info-label">{t.rps}</span>
+                    <span className="info-label"><Term id="rps">{t.rps}</Term></span>
                     <span className="info-value">{selectedStock.RPS}</span>
                   </div>
                   <div className="info-card">
-                    <span className="info-label">{lang === 'he' ? 'סטטוס פריצה' : 'Breakout Status'}</span>
-                    <span className="info-value text-accent">{selectedStock.Alert}</span>
+                    <span className="info-label"><AutoTerms text={lang === 'he' ? 'סטטוס פריצה' : 'Breakout Status'} /></span>
+                    <span className="info-value text-accent"><AutoTerms text={selectedStock.Alert} exclude={['breakout']} /></span>
                   </div>
                 </div>
               </div>
@@ -852,27 +860,27 @@ function App() {
                 <h4 className="section-title"><Zap size={16} /> {lang === 'he' ? 'ערך איכותי לטווח ארוך (המרתוניסט)' : 'Long-Term Moat & Quality'}</h4>
                 <div className="info-grid">
                   <div className="info-card">
-                    <span className="info-label">ROIC (5 Years)</span>
+                    <span className="info-label"><Term id="roic">ROIC</Term> (5 Years)</span>
                     <span className="info-value text-success">{selectedStock.ROIC_5Yr || "N/A"}</span>
                   </div>
                   <div className="info-card">
-                    <span className="info-label">FCF Growth</span>
+                    <span className="info-label"><Term id="fcf">FCF Growth</Term></span>
                     <span className="info-value text-success">{selectedStock.FCF_Growth || "N/A"}</span>
                   </div>
                   <div className="info-card">
-                    <span className="info-label">ROE</span>
+                    <span className="info-label"><Term id="roe">ROE</Term></span>
                     <span className="info-value">{(selectedStock.ROE * 100).toFixed(1)}%</span>
                   </div>
                   <div className="info-card">
-                    <span className="info-label">EPS Growth (Qtr)</span>
+                    <span className="info-label"><Term id="eps-growth">EPS Growth (Qtr)</Term></span>
                     <span className="info-value">+{Math.round(selectedStock.EPS_Growth_Qtr * 100)}%</span>
                   </div>
                 </div>
               </div>
 
               <div className="bottom-sheet-section bear-case-container">
-                <h4 className="section-title bear"><ActivityIcon size={16} /> {lang === 'he' ? 'תרחיש דובי וסיכוני מפתח (Bear Case)' : 'Bear Case & Downside Risks'}</h4>
-                <p className="bear-case-text">{getBearCase(selectedStock.Ticker)}</p>
+                <h4 className="section-title bear"><ActivityIcon size={16} /> <AutoTerms text={lang === 'he' ? 'תרחיש דובי וסיכוני מפתח (Bear Case)' : 'Bear Case & Downside Risks'} /></h4>
+                <p className="bear-case-text"><AutoTerms text={getBearCase(selectedStock.Ticker)} exclude={['bear-case']} /></p>
               </div>
             </div>
           </div>
@@ -909,7 +917,7 @@ function App() {
                       <TrendingUp size={16} /> 
                       {lang === 'he' ? 'א. סיבת המעקב (Why Tracked)' : 'A. Why Tracked'}
                     </h4>
-                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: '0 0 1.5rem 0' }}>{selectedThesis.WhyTracked}</p>
+                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: '0 0 1.5rem 0' }}><AutoTerms text={selectedThesis.WhyTracked} /></p>
                   </div>
 
                   <div className="thesis-popup-section">
@@ -917,7 +925,7 @@ function App() {
                       <Zap size={16} />
                       {lang === 'he' ? 'ב. מיקום הפוטנציאל והקטליזטור (Where is the Edge)' : 'B. Where is the Edge'}
                     </h4>
-                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: '0 0 1.5rem 0' }}>{selectedThesis.WhereIsEdge}</p>
+                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: '0 0 1.5rem 0' }}><AutoTerms text={selectedThesis.WhereIsEdge} /></p>
                   </div>
 
                   <div className="thesis-popup-section">
@@ -925,7 +933,7 @@ function App() {
                       <ActivityIcon size={16} />
                       {lang === 'he' ? 'ג. למה עכשיו (Timing & Valuation Rationale)' : 'C. Timing & Valuation Rationale'}
                     </h4>
-                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: 0 }}>{selectedThesis.TimingValuation}</p>
+                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: 0 }}><AutoTerms text={selectedThesis.TimingValuation} /></p>
                   </div>
                 </div>
               ) : (
@@ -997,6 +1005,15 @@ function App() {
       )}
 
     </div>
+  );
+}
+
+function App() {
+  const [lang, setLang] = useState<'he' | 'en'>('he');
+  return (
+    <GlossaryProvider lang={lang}>
+      <Dashboard lang={lang} setLang={setLang} />
+    </GlossaryProvider>
   );
 }
 

@@ -13,6 +13,7 @@ import {
   sectionLabels,
 } from './questions';
 import './onboarding.css';
+import AutoTerms from '../glossary/AutoTerms';
 
 interface Props {
   lang: Lang;
@@ -225,7 +226,7 @@ export default function Onboarding({ lang, onToggleLang, existing, onDone }: Pro
               </fieldset>
               <details className="onb-why">
                 <summary>{t.why}</summary>
-                <p>{question.why[lang]}</p>
+                <p><AutoTerms text={question.why[lang]} /></p>
               </details>
               <div className="onb-actions spread">
                 <button type="button" className="onb-btn ghost" onClick={goBack}>
@@ -262,7 +263,7 @@ export default function Onboarding({ lang, onToggleLang, existing, onDone }: Pro
                   <ul className="onb-notes">
                     {evaluation.notes.map((n, i) => (
                       <li key={i} className={`onb-note ${n.severity}`}>
-                        {n.text[lang]}
+                        <AutoTerms text={n.text[lang]} />
                       </li>
                     ))}
                   </ul>
@@ -282,15 +283,15 @@ export default function Onboarding({ lang, onToggleLang, existing, onDone }: Pro
                     </div>
                   ))}
                 </div>
-                <p className="onb-text">{profileText[evaluation.profile].desc[lang]}</p>
+                <p className="onb-text"><AutoTerms text={profileText[evaluation.profile].desc[lang]} /></p>
                 <div className="onb-profile-grid">
                   <div className="onb-card">
                     <h4>{t.badYear}</h4>
-                    <p>{profileText[evaluation.profile].badYear[lang]}</p>
+                    <p><AutoTerms text={profileText[evaluation.profile].badYear[lang]} /></p>
                   </div>
                   <div className="onb-card">
                     <h4>{t.learn}</h4>
-                    <p>{profileText[evaluation.profile].learn[lang]}</p>
+                    <p><AutoTerms text={profileText[evaluation.profile].learn[lang]} /></p>
                   </div>
                 </div>
                 {evaluation.readiness === 'notYet' && <p className="onb-small">{t.profileAfter}</p>}
@@ -301,7 +302,7 @@ export default function Onboarding({ lang, onToggleLang, existing, onDone }: Pro
                   <h3 className="onb-block-title">{t.nextTitle}</h3>
                   <ol className="onb-steps">
                     {evaluation.nextSteps.map((s, i) => (
-                      <li key={i}>{s[lang]}</li>
+                      <li key={i}><AutoTerms text={s[lang]} /></li>
                     ))}
                   </ol>
                 </section>
