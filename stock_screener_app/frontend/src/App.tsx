@@ -25,6 +25,7 @@ import AlertsPanel, { type AlertPrefill } from './alerts/AlertsPanel';
 import AlertToast from './alerts/AlertToast';
 import { useAlerts } from './alerts/store';
 import { useAlertChecker } from './alerts/useAlertChecker';
+import { useTelegramSync } from './alerts/telegram';
 import './alerts/alerts.css';
 import { fmtNum, fmtPct, fmtPrice, noData, tone, trendLabels, vixLabels } from './data/format';
 import { hasItems, isObj, type CompanyProfile, type MarketOverview, type ScreenerResponse, type ScreenerItem, type WatchlistResponse } from './data/types';
@@ -177,6 +178,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   const alertsState = useAlerts();
   const unreadAlerts = alertsState.inbox.filter(f => !f.read).length;
   const alertChecker = useAlertChecker(lang);
+  useTelegramSync(lang);
   // Learning path
   const [learnOpen, setLearnOpen] = useState<false | { lesson: string | null }>(false);
   const learning = useProgress();

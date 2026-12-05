@@ -20,6 +20,8 @@ export interface Rule {
   createdAt: string;
   /** Keys of events already alerted, so the same event never fires twice. */
   firedKeys: string[];
+  /** Raised when a fired one-shot rule is switched back on, so the server re-arms it too. */
+  rearm?: number;
 }
 
 export interface Fired {
@@ -30,6 +32,7 @@ export interface Fired {
   title: Text;
   body: Text;
   read: boolean;
+  viaTelegram?: boolean;
 }
 
 export interface AlertsState {
@@ -138,4 +141,26 @@ export function recordFired(events: { rule: Rule; key: string; title: Text; body
 
 export function markChecked() {
   saveAlerts({ ...getAlerts(), lastCheck: new Date().toISOString() });
+}
+
+/** Alerts the server already sent to Telegram: add them to the inbox and to the rules' keys. */
+export function mergeServerFired(list: { id: number; rule_id: string; key: string; at: string; symbol: string | null; title: Fired['title']; body: Fired['body'] }[]) {
+  if (!list.length) return;
+  const s = getAlerts();
+  const known = new Set(s.inbox.map(f => f.id));
+  const fresh = list.filter(f => !known.has(`tg-${f.id}`));
+  const rules = s.rules.map(r => {
+    const keys = list.filter(f => f.rule_id === r.id).map(f => f.key);
+    if (!keys.length) return r;
+    const firedKeys = [...new Set([...r.firedKeys, ...keys])].slice(-50);
+    const oneShot = r.kind === 'price_above' || r.kind === 'price_below';
+    const hitNow = keys.includes(`hit:${r.threshold}`);
+    return { ...r, firedKeys, enabled: oneShot && hitNow ? false : r.enabled };
+  });
+  // An event the browser already alerted locally is not added a second time.
+  const localKeys = new Set(s.rules.flatMap(r => r.firedKeys.map(k => `${r.id}|${k}`)));
+  const inboxAdd: Fired[] = fresh
+    .filter(f => !localKeys.has(`${f.rule_id}|${f.key}`))
+    .map(f => ({ id: `tg-${f.id}`, ruleId: f.rule_id, at: f.at, symbol: f.symbol ?? undefined, title: f.title, body: f.body, read: false, viaTelegram: true }));
+  saveAlerts({ ...s, rules, inbox: [...inboxAdd, ...s.inbox].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 100) });
 }

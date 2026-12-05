@@ -1,0 +1,383 @@
+"""Alerts by Telegram, without user accounts.
+
+How a browser gets linked:
+1. The browser asks for a link (POST /api/telegram/link) and gets a secret device token,
+   which it keeps in localStorage, plus a t.me deep link with a one-time code.
+2. The user opens the link and presses Start; the bot receives "/start <code>" and stores
+   that chat for the device. Only a hash of the device token is stored.
+3. The browser sends its alert rules (and a summary of the virtual portfolio) whenever they change.
+4. Every few minutes the server checks the rules of every linked device and sends what fired.
+
+Configuration (environment):
+  TELEGRAM_BOT_TOKEN  token from @BotFather. Without it the feature reports itself as not configured.
+  TELEGRAM_API_BASE   optional, defaults to https://api.telegram.org (overridable for tests).
+  ALERTS_DB           optional path of the SQLite file, defaults to backend/data/alerts.db.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date
+
+from backend import alert_rules
+from backend import market_data as md
+
+API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
+DB_PATH = os.environ.get("ALERTS_DB", os.path.join(os.path.dirname(__file__), "data", "alerts.db"))
+CODE_TTL = 15 * 60
+MAX_PENDING_PER_HOUR = 500
+
+_lock = threading.Lock()
+_bot_username: str | None = None
+_poller: threading.Thread | None = None
+
+
+def _token() -> str | None:
+    return os.environ.get("TELEGRAM_BOT_TOKEN") or None
+
+
+def configured() -> bool:
+    return _token() is not None
+
+
+def _hash(device_token: str) -> str:
+    return hashlib.sha256(device_token.encode()).hexdigest()
+
+
+# ---------------------------------------------------------------- storage
+
+def _db() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS devices (
+        token_hash TEXT PRIMARY KEY,
+        chat_id INTEGER,
+        lang TEXT DEFAULT 'he',
+        link_code TEXT,
+        code_expires REAL,
+        created_at REAL,
+        linked_at REAL,
+        rules_json TEXT DEFAULT '[]',
+        portfolio_json TEXT
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS devices_code ON devices(link_code)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS fired (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash TEXT,
+        rule_id TEXT,
+        key TEXT,
+        at TEXT,
+        symbol TEXT,
+        title_json TEXT,
+        body_json TEXT,
+        delivered INTEGER DEFAULT 0
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS fired_device ON fired(token_hash, id)")
+    return conn
+
+
+def create_link() -> dict | None:
+    """New device token and one-time code. The caller shows the deep link."""
+    if not configured():
+        return None
+    username = bot_username()
+    if not username:
+        return None
+    device_token = secrets.token_urlsafe(32)
+    code = secrets.token_urlsafe(12)
+    now = time.time()
+    with _lock, _db() as conn:
+        recent = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id IS NULL AND created_at > ?", (now - 3600,)).fetchone()[0]
+        if recent >= MAX_PENDING_PER_HOUR:
+            return None
+        conn.execute("DELETE FROM devices WHERE chat_id IS NULL AND code_expires < ?", (now - 86400,))
+        conn.execute("INSERT INTO devices (token_hash, link_code, code_expires, created_at) VALUES (?, ?, ?, ?)",
+                     (_hash(device_token), code, now + CODE_TTL, now))
+    return {"device_token": device_token, "url": f"https://t.me/{username}?start={code}", "bot": username, "expires_in": CODE_TTL}
+
+
+def _device(conn, device_token: str):
+    if not device_token or len(device_token) > 100:
+        return None
+    return conn.execute("SELECT * FROM devices WHERE token_hash = ?", (_hash(device_token),)).fetchone()
+
+
+def status(device_token: str, since_id: int = 0) -> dict:
+    if not configured():
+        return {"configured": False}
+    with _db() as conn:
+        d = _device(conn, device_token)
+        if not d:
+            return {"configured": True, "linked": False, "known": False}
+        rows = conn.execute("SELECT * FROM fired WHERE token_hash = ? AND id > ? ORDER BY id DESC LIMIT 50",
+                            (d["token_hash"], since_id)).fetchall()
+    fired = [{"id": r["id"], "rule_id": r["rule_id"], "key": r["key"], "at": r["at"], "symbol": r["symbol"],
+              "title": json.loads(r["title_json"]), "body": json.loads(r["body_json"])} for r in rows]
+    return {"configured": True, "known": True, "linked": d["chat_id"] is not None, "bot": bot_username(), "fired": fired}
+
+
+def sync(device_token: str, rules, portfolio, lang: str) -> bool:
+    clean = alert_rules.clean_rules(rules)
+    pf = alert_rules.clean_portfolio(portfolio)
+    with _lock, _db() as conn:
+        d = _device(conn, device_token)
+        if not d:
+            return False
+        # Keep keys the server already alerted, so a rule never fires twice across both channels.
+        # A browser re-arms a one-shot price rule by raising its "rearm" counter.
+        old = {r["id"]: r for r in json.loads(d["rules_json"] or "[]")}
+        for r in clean:
+            o = old.get(r["id"])
+            if not o or r["rearm"] > o.get("rearm", 0):
+                continue
+            r["firedKeys"] = sorted(set(r["firedKeys"]) | set(o["firedKeys"]))[-50:]
+            if r["kind"] in alert_rules.ONE_SHOT and f"hit:{alert_rules._num_key(r['threshold'])}" in r["firedKeys"]:
+                r["enabled"] = False
+        conn.execute("UPDATE devices SET rules_json = ?, portfolio_json = ?, lang = ? WHERE token_hash = ?",
+                     (json.dumps(clean), json.dumps(pf) if pf else None, "en" if lang == "en" else "he", d["token_hash"]))
+    return True
+
+
+def unlink(device_token: str) -> bool:
+    with _lock, _db() as conn:
+        d = _device(conn, device_token)
+        if not d:
+            return False
+        conn.execute("DELETE FROM fired WHERE token_hash = ?", (d["token_hash"],))
+        conn.execute("DELETE FROM devices WHERE token_hash = ?", (d["token_hash"],))
+    if d["chat_id"]:
+        send(d["chat_id"], "החיבור לאתר נותק. לא יישלחו יותר התראות לצ'אט הזה." if d["lang"] != "en"
+             else "Disconnected from the site. No more alerts will be sent here.")
+    return True
+
+
+def send_test(device_token: str) -> bool:
+    with _db() as conn:
+        d = _device(conn, device_token)
+    if not d or not d["chat_id"]:
+        return False
+    return send(d["chat_id"], "הודעת בדיקה: ההתראות מהאתר יגיעו לכאן." if d["lang"] != "en"
+                else "Test message: alerts from the site will arrive here.")
+
+
+# ---------------------------------------------------------------- Telegram API
+
+def _call(method: str, params: dict | None = None, timeout: float = 15):
+    token = _token()
+    if not token:
+        return None
+    url = f"{API_BASE}/bot{token}/{method}"
+    data = urllib.parse.urlencode(params or {}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=timeout) as resp:
+            body = json.loads(resp.read().decode())
+            return body.get("result") if body.get("ok") else None
+    except urllib.error.HTTPError as e:
+        if e.code == 403:  # the user blocked the bot
+            return {"blocked": True}
+        print(f"[telegram] {method} failed: HTTP {e.code}")
+    except Exception as e:
+        print(f"[telegram] {method} failed: {type(e).__name__}")
+    return None
+
+
+def bot_username() -> str | None:
+    global _bot_username
+    if _bot_username is None and configured():
+        me = _call("getMe")
+        if isinstance(me, dict) and me.get("username"):
+            _bot_username = me["username"]
+    return _bot_username
+
+
+def send(chat_id: int, text: str) -> bool:
+    res = _call("sendMessage", {"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"})
+    if isinstance(res, dict) and res.get("blocked"):
+        with _lock, _db() as conn:
+            conn.execute("UPDATE devices SET chat_id = NULL WHERE chat_id = ?", (chat_id,))
+        return False
+    return res is not None
+
+
+HELP_HE = ("הבוט שולח התראות שהגדרת באתר.\n"
+           "/status: אילו התראות פעילות\n"
+           "/stop: ניתוק הצ'אט מהאתר\n\n"
+           "ההתראות מתארות מה קרה בשוק ואינן ייעוץ השקעות.")
+
+
+def handle_update(u: dict):
+    msg = u.get("message") or {}
+    chat = msg.get("chat") or {}
+    text = (msg.get("text") or "").strip()
+    chat_id = chat.get("id")
+    if not chat_id or chat.get("type") != "private" or not text.startswith("/"):
+        return
+    cmd, _, arg = text.partition(" ")
+    cmd = cmd.split("@")[0].lower()
+
+    if cmd == "/start":
+        if not arg:
+            send(chat_id, "כדי לחבר את הצ'אט, פתחו את חלון ההתראות באתר ולחצו 'חיבור לטלגרם'.\n\n" + HELP_HE)
+            return
+        now = time.time()
+        with _lock, _db() as conn:
+            d = conn.execute("SELECT * FROM devices WHERE link_code = ?", (arg.strip()[:40],)).fetchone()
+            if not d or (d["code_expires"] or 0) < now:
+                d = None
+            else:
+                conn.execute("UPDATE devices SET chat_id = ?, linked_at = ?, link_code = NULL, code_expires = NULL WHERE token_hash = ?",
+                             (chat_id, now, d["token_hash"]))
+        if d:
+            send(chat_id, "מחובר. מעכשיו ההתראות שהגדרת באתר יישלחו לכאן, גם כשהאתר סגור. הבדיקה רצה כל 5 דקות.\n\n" + HELP_HE)
+        else:
+            send(chat_id, "הקישור לא תקף או שפג תוקפו (15 דקות). אפשר לבקש קישור חדש בחלון ההתראות באתר.")
+
+    elif cmd == "/stop":
+        with _lock, _db() as conn:
+            n = conn.execute("UPDATE devices SET chat_id = NULL WHERE chat_id = ?", (chat_id,)).rowcount
+        send(chat_id, "נותק. לא יישלחו יותר התראות לכאן." if n else "הצ'אט הזה לא מחובר לאתר.")
+
+    elif cmd == "/status":
+        with _db() as conn:
+            rows = conn.execute("SELECT rules_json FROM devices WHERE chat_id = ?", (chat_id,)).fetchall()
+        rules = [r for row in rows for r in json.loads(row["rules_json"] or "[]") if r["enabled"]]
+        if not rows:
+            send(chat_id, "הצ'אט הזה לא מחובר לאתר.")
+        elif not rules:
+            send(chat_id, "מחובר, אבל אין התראות פעילות. אפשר להוסיף אותן בחלון ההתראות באתר.")
+        else:
+            send(chat_id, "התראות פעילות:\n" + "\n".join(f"• {describe(r)}" for r in rules))
+
+    elif cmd == "/help":
+        send(chat_id, HELP_HE)
+
+
+def describe(r: dict) -> str:
+    s, t = (r.get("symbol") or "").replace(".TA", ""), alert_rules._num_key(r["threshold"])
+    return {
+        "price_above": f"{s} עולה מעל {alert_rules._money(r['threshold'], r.get('currency'), 'he')}",
+        "price_below": f"{s} יורדת מתחת ל-{alert_rules._money(r['threshold'], r.get('currency'), 'he')}",
+        "daily_move": f"{s} זזה ביום ב-{t}% או יותר",
+        "earnings_soon": f"{s}: דוח רבעוני בעוד {t} ימים או פחות",
+        "portfolio_drawdown": f"התיק הווירטואלי יורד ב-{t}% מהשיא",
+        "market_drop": f"מדד {'ת״א 125' if r.get('market') == 'il' else 'S&P 500'} יורד ב-{t}% או יותר ביום",
+    }[r["kind"]]
+
+
+def _poll_loop():
+    offset = 0
+    while True:
+        updates = _call("getUpdates", {"offset": offset, "timeout": 25, "allowed_updates": '["message"]'}, timeout=35)
+        if not isinstance(updates, list):
+            time.sleep(5)
+            continue
+        for u in updates:
+            offset = max(offset, u.get("update_id", 0) + 1)
+            try:
+                handle_update(u)
+            except Exception as e:
+                print(f"[telegram] update failed: {type(e).__name__}: {e}")
+
+
+def start_polling():
+    """Long polling, so no public webhook URL is needed. One poller per process."""
+    global _poller
+    if not configured() or (_poller and _poller.is_alive()):
+        return
+    _poller = threading.Thread(target=_poll_loop, name="telegram-poller", daemon=True)
+    _poller.start()
+    print(f"[telegram] polling as @{bot_username()}")
+
+
+# ---------------------------------------------------------------- the periodic check
+
+def check_all():
+    if not configured():
+        return
+    with _db() as conn:
+        devices = conn.execute("SELECT * FROM devices WHERE chat_id IS NOT NULL AND rules_json != '[]'").fetchall()
+    if not devices:
+        return
+
+    parsed = []
+    symbols, earn_syms = set(), set()
+    for d in devices:
+        rules = [r for r in json.loads(d["rules_json"]) if r["enabled"]]
+        pf = json.loads(d["portfolio_json"]) if d["portfolio_json"] else None
+        if not rules:
+            continue
+        for r in rules:
+            if r["symbol"] and r["kind"] == "earnings_soon":
+                earn_syms.add(r["symbol"])
+            elif r["symbol"]:
+                symbols.add(r["symbol"])
+        if pf and any(r["kind"] == "portfolio_drawdown" for r in rules):
+            symbols.update(h["symbol"] for h in pf["holdings"])
+        parsed.append((d, rules, pf))
+    if not parsed:
+        return
+
+    quotes, base = {}, None
+    syms = sorted(symbols) or [""]
+    for i in range(0, len(syms), 40):
+        res = md.get_quotes([s for s in syms[i:i + 40] if s])
+        quotes.update(res["quotes"])
+        base = base or res
+    if not base or base["usd_ils"] is None:
+        print("[telegram] check skipped: no market data")
+        return
+    earnings = {}
+    if earn_syms:
+        from backend import security
+        earnings = security.get_earnings(sorted(earn_syms))["earnings"]
+
+    today = date.today().isoformat()
+    for d, rules, pf in parsed:
+        pf_data = None
+        if pf:
+            v = alert_rules.portfolio_value(pf, quotes, base["usd_ils"])
+            if v is not None:
+                pf_data = {"value": v, "peak": max(pf["peak"], v)}
+        data = {"quotes": quotes, "index_change": base["index_change"], "index_as_of": base["index_as_of"],
+                "benchmarks": base["benchmarks"], "earnings": earnings, "portfolio": pf_data, "today": today}
+        events = alert_rules.evaluate(rules, data, d["lang"])
+        if events:
+            _deliver(d, events)
+
+
+def _deliver(d, events):
+    lang = "en" if d["lang"] == "en" else "he"
+    now = md.now_iso()
+    with _lock, _db() as conn:
+        fresh = conn.execute("SELECT rules_json FROM devices WHERE token_hash = ?", (d["token_hash"],)).fetchone()
+        if not fresh:
+            return
+        stored = json.loads(fresh["rules_json"])
+        by_id = {r["id"]: r for r in stored}
+        to_send = []
+        for e in events:
+            r = by_id.get(e["rule"]["id"])
+            if not r or e["key"] in r["firedKeys"]:
+                continue
+            r["firedKeys"] = (r["firedKeys"] + [e["key"]])[-50:]
+            if r["kind"] in alert_rules.ONE_SHOT:
+                r["enabled"] = False
+            conn.execute("INSERT INTO fired (token_hash, rule_id, key, at, symbol, title_json, body_json) VALUES (?,?,?,?,?,?,?)",
+                         (d["token_hash"], r["id"], e["key"], now, r["symbol"], json.dumps(e["title"], ensure_ascii=False),
+                          json.dumps(e["body"], ensure_ascii=False)))
+            to_send.append(e)
+        conn.execute("UPDATE devices SET rules_json = ? WHERE token_hash = ?", (json.dumps(stored), d["token_hash"]))
+        conn.execute("DELETE FROM fired WHERE token_hash = ? AND id NOT IN (SELECT id FROM fired WHERE token_hash = ? ORDER BY id DESC LIMIT 100)",
+                     (d["token_hash"], d["token_hash"]))
+    for e in to_send:
+        footer = "\n\nמידע בלבד, לא ייעוץ השקעות." if lang == "he" else "\n\nInformation only, not investment advice."
+        send(d["chat_id"], f"{e['title'][lang]}\n\n{e['body'][lang]}{footer}")

@@ -8,6 +8,7 @@ import { getPortfolio } from '../portfolio/store';
 import { describeRule } from './evaluate';
 import { addRule, clearInbox, hasRule, markAllRead, removeRule, updateRule, useAlerts, type RuleKind } from './store';
 import { notificationsSupported } from './useAlertChecker';
+import TelegramSection from './TelegramSection';
 import './alerts.css';
 
 export interface AlertPrefill {
@@ -73,6 +74,7 @@ export default function AlertsPanel({ lang, onClose, onOpenCard, onCheckNow, che
                   <li key={f.id} className={f.read ? '' : 'unread'}>
                     <div className="inbox-top">
                       <strong>{f.title[lang]}</strong>
+                      {f.viaTelegram && <span className="tg-tag">{he ? 'נשלח בטלגרם' : 'Sent on Telegram'}</span>}
                       <span className="sc-note">{fmtWhen(f.at, lang)}</span>
                     </div>
                     <p><AutoTerms text={f.body[lang]} /></p>
@@ -92,7 +94,10 @@ export default function AlertsPanel({ lang, onClose, onOpenCard, onCheckNow, che
                 {state.rules.map(r => (
                   <li key={r.id} className={r.enabled ? '' : 'off'}>
                     <label className="rule-toggle">
-                      <input type="checkbox" checked={r.enabled} onChange={e => updateRule(r.id, { enabled: e.target.checked, firedKeys: e.target.checked && (r.kind === 'price_above' || r.kind === 'price_below') ? [] : r.firedKeys })} />
+                      <input type="checkbox" checked={r.enabled} onChange={e => {
+                        const rearm = e.target.checked && (r.kind === 'price_above' || r.kind === 'price_below');
+                        updateRule(r.id, rearm ? { enabled: true, firedKeys: [], rearm: (r.rearm ?? 0) + 1 } : { enabled: e.target.checked });
+                      }} />
                       <span>{describeRule(r, lang)}</span>
                     </label>
                     <button type="button" className="icon-btn" onClick={() => removeRule(r.id)} aria-label={he ? `מחיקת ההתראה: ${describeRule(r, lang)}` : `Delete alert: ${describeRule(r, lang)}`}>
@@ -128,6 +133,8 @@ export default function AlertsPanel({ lang, onClose, onOpenCard, onCheckNow, che
             )}
             <p className="sc-note">{he ? 'להתראה על מחיר של מניה מסוימת: פותחים את הכרטיס שלה ולוחצים "התראה".' : 'For a price alert on a specific stock, open its card and press "Alert".'}</p>
           </section>
+
+          <TelegramSection lang={lang} hasRules={state.rules.length > 0} />
 
           <section className="sc-section alerts-how">
             <div className="alerts-head">

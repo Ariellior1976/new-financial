@@ -63,3 +63,11 @@
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .alert-toast, .spin { animation: none; } }
+
+/* Telegram */
+.telegram .sc-title { display: flex; align-items: center; gap: 0.4rem; }
+.telegram p { line-height: 1.6; }
+.telegram .primary-btn { display: inline-flex; align-items: center; gap: 0.45rem; }
+.telegram a.mini-btn { text-decoration: none; }
+.tg-linked { color: var(--success); font-weight: 600; }
+.tg-tag { font-size: 0.72rem; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 0.45rem; white-space: nowrap; }

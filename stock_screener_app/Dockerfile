@@ -35,5 +35,10 @@ EXPOSE 8000
 ENV HOST=0.0.0.0
 ENV PORT=8000
 
+# Telegram alerts (optional): pass TELEGRAM_BOT_TOKEN at runtime (a bot made with @BotFather).
+# Linked devices are kept in SQLite under backend/data; mount a volume there so they survive restarts:
+#   docker run -e TELEGRAM_BOT_TOKEN=... -v alpha-data:/app/backend/data ...
+VOLUME ["/app/backend/data"]
+
 # Start Uvicorn
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

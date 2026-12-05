@@ -1,4 +1,4 @@
-from fastapi import FastAPI, BackgroundTasks
+from fastapi import FastAPI, BackgroundTasks, Header, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
 import sqlite3
 from pydantic import BaseModel
@@ -8,6 +8,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 import backend.news_engine as news_engine
 import backend.screener as screener
 import backend.market_data as md
+import backend.telegram_alerts as tg
 from backend.ai_guard import RULES, clean_json, safe_text
 
 app = FastAPI(title="Advanced Stock Screener API")
@@ -22,6 +23,10 @@ async def startup_event():
     scheduler = AsyncIOScheduler()
     scheduler.add_job(news_engine.create_edition, 'cron', hour=12, minute=0)
     scheduler.add_job(news_engine.create_edition, 'cron', hour=22, minute=0)
+    # Telegram alerts: check every linked browser's rules every 5 minutes (only if a bot token is set)
+    if tg.configured():
+        scheduler.add_job(tg.check_all, 'interval', minutes=5, max_instances=1, coalesce=True)
+        tg.start_polling()
     scheduler.start()
 
 # Allow CORS for local React development
@@ -77,6 +82,44 @@ def get_earnings(symbols: str = ""):
     """Next quarterly report date for each symbol (comma-separated)."""
     import backend.security as security
     return security.get_earnings([s.strip() for s in symbols.split(",") if s.strip()])
+
+def _device_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="missing device token")
+    return authorization[7:].strip()
+
+@app.get("/api/telegram/status")
+def telegram_status(authorization: str | None = Header(default=None), since: int = 0):
+    """Whether Telegram is set up on the server, whether this browser is linked, and alerts the server sent since `since`."""
+    if not tg.configured():
+        return {"configured": False}
+    if not authorization:
+        return {"configured": True, "linked": False, "known": False}
+    return tg.status(_device_token(authorization), since)
+
+@app.post("/api/telegram/link")
+def telegram_link():
+    """Start linking: returns a device token for this browser and a one-time t.me link."""
+    res = tg.create_link()
+    if not res:
+        raise HTTPException(status_code=503, detail="telegram not available")
+    return res
+
+@app.put("/api/telegram/sync")
+def telegram_sync(payload: dict = Body(...), authorization: str | None = Header(default=None)):
+    """The browser's alert rules and a summary of its virtual portfolio."""
+    ok = tg.sync(_device_token(authorization), payload.get("rules"), payload.get("portfolio"), payload.get("lang", "he"))
+    if not ok:
+        raise HTTPException(status_code=404, detail="unknown device")
+    return {"ok": True}
+
+@app.post("/api/telegram/test")
+def telegram_test(authorization: str | None = Header(default=None)):
+    return {"ok": tg.send_test(_device_token(authorization))}
+
+@app.delete("/api/telegram/link")
+def telegram_unlink(authorization: str | None = Header(default=None)):
+    return {"ok": tg.unlink(_device_token(authorization))}
 
 @app.get("/api/market-overview")
 def get_market_overview():
