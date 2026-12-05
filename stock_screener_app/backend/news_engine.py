@@ -115,56 +115,117 @@ def generate_podcast_script(news_items):
             
     return f"מפתח הגישה לא מוגדר בשרת, ולכן הפודקאסט מנותק מהמוח הכלכלי ל-{today_str}."
 
+MIN_MP3_BYTES = 1024  # anything smaller is not a usable audio file
+
+
+def _remove_quietly(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        print(f"Could not remove {path}: {e}")
+
+
+def _is_valid_audio(path):
+    return os.path.isfile(path) and os.path.getsize(path) >= MIN_MP3_BYTES
+
+
+async def _synthesize_to(path, script):
+    """Write TTS audio to `path`. Tries edge-tts, then gTTS. Raises if both fail."""
+    try:
+        communicate = edge_tts.Communicate(script, "he-IL-AvriNeural")
+        await communicate.save(path)
+        if _is_valid_audio(path):
+            return
+        raise RuntimeError("edge-tts produced an empty file")
+    except Exception as e:
+        print(f"Edge-TTS failed ({e}). Falling back to gTTS...")
+
+    _remove_quietly(path)
+    try:
+        from gtts import gTTS
+        tts = gTTS(text=script, lang='iw')
+        # gTTS is blocking network I/O; keep it off the event loop.
+        await asyncio.to_thread(tts.save, path)
+    except Exception as ge:
+        print(f"gTTS fallback failed: {ge}")
+        raise
+    if not _is_valid_audio(path):
+        raise RuntimeError("gTTS produced an empty file")
+    print("Successfully generated podcast audio using gTTS fallback.")
+
+
 async def create_edition():
     news = fetch_top_news()
     script = generate_podcast_script(news)
-    
+
     timestamp = int(time.time())
     edition_id = f"edition_{timestamp}"
     mp3_filename = f"{edition_id}.mp3"
     mp3_path = os.path.join(ARCHIVE_DIR, mp3_filename)
-    
-    # Run edge-tts asynchronously, with a fallback to gTTS on failure (e.g. cloud hosting block)
-    try:
-        communicate = edge_tts.Communicate(script, "he-IL-AvriNeural")
-        await communicate.save(mp3_path)
-    except Exception as e:
-        print(f"Edge-TTS failed ({e}). Falling back to gTTS...")
-        try:
-            from gtts import gTTS
-            tts = gTTS(text=script, lang='iw')
-            tts.save(mp3_path)
-            print("Successfully generated podcast audio using gTTS fallback.")
-        except Exception as ge:
-            print(f"gTTS fallback failed: {ge}")
-            raise ge
-    
-    metadata = {
-        "id": edition_id,
-        "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "timestamp": timestamp,
-        "title": f"מבזק השוק היומי - {datetime.now().strftime('%H:%M')}",
-        "script": script,
-        "mp3_url": f"/api/podcasts/audio/{mp3_filename}"
-    }
-    
     meta_path = os.path.join(ARCHIVE_DIR, f"{edition_id}.json")
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump(metadata, f, ensure_ascii=False, indent=2)
-        
-    print(f"Generated edge-tts edition: {edition_id}")
+
+    # Temp files live in ARCHIVE_DIR (same filesystem, so os.replace is atomic)
+    # but are hidden and never match get_archive()'s *.json filter.
+    tmp_mp3 = os.path.join(ARCHIVE_DIR, f".{edition_id}.mp3.part")
+    tmp_meta = os.path.join(ARCHIVE_DIR, f".{edition_id}.json.part")
+
+    try:
+        await _synthesize_to(tmp_mp3, script)
+
+        metadata = {
+            "id": edition_id,
+            "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": timestamp,
+            "title": f"מבזק השוק היומי - {datetime.now().strftime('%H:%M')}",
+            "script": script,
+            "mp3_url": f"/api/podcasts/audio/{mp3_filename}"
+        }
+        with open(tmp_meta, "w", encoding="utf-8") as f:
+            json.dump(metadata, f, ensure_ascii=False, indent=2)
+
+        # MP3 first, JSON last: an entry only becomes visible once its audio exists.
+        os.replace(tmp_mp3, mp3_path)
+        os.replace(tmp_meta, meta_path)
+    except BaseException:
+        _remove_quietly(tmp_mp3)
+        _remove_quietly(tmp_meta)
+        if not os.path.exists(meta_path):
+            _remove_quietly(mp3_path)
+        raise
+
+    print(f"Generated edition: {edition_id}")
     return metadata
+
+
+def _mp3_path_for(entry):
+    url = entry.get("mp3_url") or ""
+    name = os.path.basename(url) if url else f"{entry.get('id', '')}.mp3"
+    return os.path.join(ARCHIVE_DIR, name)
+
 
 def get_archive():
     editions = []
     if not os.path.exists(ARCHIVE_DIR):
         return editions
-        
+
     for file in os.listdir(ARCHIVE_DIR):
-        if file.endswith(".json"):
+        if not file.endswith(".json") or file.startswith("."):
+            continue
+        try:
             with open(os.path.join(ARCHIVE_DIR, file), "r", encoding="utf-8") as f:
-                editions.append(json.load(f))
-    
+                entry = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"Skipping unreadable archive entry {file}: {e}")
+            continue
+        if "timestamp" not in entry:
+            continue
+        mp3_path = _mp3_path_for(entry)
+        if not os.path.isfile(mp3_path) or os.path.getsize(mp3_path) == 0:
+            continue
+        editions.append(entry)
+
     editions.sort(key=lambda x: x["timestamp"], reverse=True)
     return editions
 
@@ -173,6 +234,8 @@ async def setup_mock_history():
         await create_edition()
 
 _updating = False
+_last_failure_ts = 0.0
+FAILURE_BACKOFF_SECONDS = 10 * 60
 
 def get_latest_scheduled_slot():
     now = datetime.now()
@@ -188,8 +251,12 @@ def get_latest_scheduled_slot():
         return yesterday.replace(hour=22, minute=0, second=0, microsecond=0)
 
 async def check_and_update_podcast():
-    global _updating
+    global _updating, _last_failure_ts
     if _updating:
+        return
+    since_failure = time.time() - _last_failure_ts
+    if since_failure < FAILURE_BACKOFF_SECONDS:
+        # /api/podcasts schedules this on every request; don't hammer TTS after a failure.
         return
     _updating = True
     try:
@@ -203,6 +270,8 @@ async def check_and_update_podcast():
         else:
             print("Podcast archive is up to date.")
     except Exception as e:
-        print(f"Error checking/updating podcast: {e}")
+        _last_failure_ts = time.time()
+        print(f"Error checking/updating podcast: {e} "
+              f"(next attempt in {FAILURE_BACKOFF_SECONDS // 60} minutes)")
     finally:
         _updating = False
