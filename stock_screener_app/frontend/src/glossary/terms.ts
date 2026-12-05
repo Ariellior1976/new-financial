@@ -557,6 +557,42 @@ export const terms: GlossaryTerm[] = [
 
   // ---------------------------------------------------------------- trading
   {
+    id: 'debt-to-equity',
+    category: 'metrics',
+    name: { he: 'יחס חוב להון', en: 'Debt-to-equity' },
+    en: 'Debt/Equity',
+    aliases: ['יחס חוב להון', 'debt to equity', 'debt-to-equity'],
+    short: {
+      he: 'כמה החברה חייבת לעומת מה ששייך לבעלי המניות. יחס של 0.5 אומר חצי שקל חוב על כל שקל הון. חוב גבוה מכביד כשהריבית עולה או כשהעסקים נחלשים.',
+      en: 'How much the company owes compared with what belongs to shareholders. 0.5 means half a unit of debt per unit of equity. High debt hurts when rates rise or business slows.',
+    },
+    related: ['margin', 'fcf'],
+  },
+  {
+    id: 'earnings-report',
+    category: 'metrics',
+    name: { he: 'דוח רבעוני', en: 'Quarterly report' },
+    en: 'Earnings report',
+    aliases: ['דוח רבעוני', 'דוחות רבעוניים', 'earnings report', 'quarterly results'],
+    short: {
+      he: 'פעם בשלושה חודשים חברה ציבורית מפרסמת כמה מכרה, כמה הרוויחה ומה היא צופה. ביום הדוח המחיר זז לפעמים ב-10% ויותר.',
+      en: 'Every three months a public company publishes its sales, profit and outlook. On report day the price sometimes moves 10% or more.',
+    },
+    related: ['eps', 'revenue'],
+  },
+  {
+    id: 'range-52w',
+    category: 'trading',
+    name: { he: 'טווח 52 שבועות', en: '52-week range' },
+    en: '52-week range',
+    aliases: ['טווח 52 שבועות', '52-week range'],
+    short: {
+      he: 'המחיר הנמוך והגבוה ביותר בשנה האחרונה. מראה איפה המחיר של היום עומד ביחס לשנה שעברה, ולא מנבא לאן הוא ילך.',
+      en: 'The lowest and highest price over the past year. It shows where today\'s price sits relative to last year; it does not predict where it goes.',
+    },
+    related: ['volatility', 'drawdown'],
+  },
+  {
     id: 'rps',
     category: 'trading',
     name: { he: 'ביצוע מול המדד', en: 'Performance vs. the index' },

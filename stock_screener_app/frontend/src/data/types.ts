@@ -114,3 +114,61 @@ export interface PriceHistory extends Sourced {
 // so never trust the shape of a response.
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const hasItems = <T,>(v: unknown): v is { items: T[] } & Sourced => isObj(v) && Array.isArray(v.items);
+
+export interface Highlight {
+  kind: 'perf' | 'risk' | 'calm' | 'info';
+  he: string;
+  en: string;
+}
+
+export interface SecurityCardData extends Sourced {
+  ticker: string;
+  name: string;
+  type: 'EQUITY' | 'ETF' | 'MUTUALFUND' | 'INDEX';
+  exchange: 'US' | 'TASE';
+  currency: string | null;
+  price: number | null;
+  change_pct: number | null;
+  range_52w: { low: number; high: number; position_pct: number | null } | null;
+  sector: string | null;
+  industry: string | null;
+  market_cap: number | null;
+  about_en: string | null;
+  benchmark: Benchmark;
+  performance: Record<'1y' | '3y' | '5y' | '1y_index' | '3y_index' | '5y_index', number | null>;
+  risk: {
+    vol_pct: number | null;
+    vol_index_pct: number | null;
+    vol_ratio: number | null;
+    max_drawdown_pct: number | null;
+    max_drawdown_date: string | null;
+    history_start: string | null;
+  };
+  history: PricePoint[];
+  next_earnings: string | null;
+  financials?: {
+    pe: number | null;
+    profit_margin_pct: number | null;
+    revenue_growth_pct: number | null;
+    debt_to_equity: number | null;
+    cash_exceeds_debt: boolean | null;
+    dividend_yield_pct: number;
+    payout_ratio_pct: number | null;
+  };
+  fund?: {
+    expense_ratio_pct: number | null;
+    total_assets: number | null;
+    category: string | null;
+    family: string | null;
+    dividend_yield_pct: number | null;
+    top_holdings: { symbol: string; name: string; weight_pct: number }[];
+  };
+  highlights: Highlight[];
+}
+
+export interface SearchHit {
+  symbol: string;
+  name: string;
+  type: string;
+  exchange: 'US' | 'TASE';
+}

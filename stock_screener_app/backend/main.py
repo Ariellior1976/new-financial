@@ -54,6 +54,19 @@ def get_screener_results():
     """Screener rows from Yahoo Finance with descriptive AI text. Shape: {items, source, fetched_at, ai_available}."""
     return screener.get_live_screener_results()
 
+@app.get("/api/security/{ticker}")
+def get_security_card(ticker: str):
+    """Everything for the security card: price, performance vs index, volatility, fundamentals or fund data."""
+    import backend.security as security
+    data = security.get_security(ticker)
+    return data if data else {"ticker": ticker.upper(), "unavailable": True}
+
+@app.get("/api/search")
+def search_securities(q: str = ""):
+    """Ticker search by name or symbol (US and Tel Aviv listings only)."""
+    import backend.security as security
+    return security.search(q)
+
 @app.get("/api/market-overview")
 def get_market_overview():
     """Indices, VIX, USD/ILS and US sector ETFs, all real. Shape: {items, sectors, source, fetched_at}."""

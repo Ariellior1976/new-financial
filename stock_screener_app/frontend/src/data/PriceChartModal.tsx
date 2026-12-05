@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useEscapeClose } from './useEscapeClose';
 import axios from 'axios';
 import { Activity, X } from 'lucide-react';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -20,6 +21,8 @@ export default function PriceChartModal({ ticker, lang, onClose }: Props) {
   const he = lang === 'he';
   const [data, setData] = useState<PriceHistory | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useEscapeClose(overlayRef, onClose);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +48,7 @@ export default function PriceChartModal({ ticker, lang, onClose }: Props) {
   const indexName = he ? `${benchName} (אותו סכום)` : `${benchName} (same amount)`;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" ref={overlayRef} onClick={onClose}>
       <div className="modal-content" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={ticker}>
         <div className="modal-header">
           <h2>

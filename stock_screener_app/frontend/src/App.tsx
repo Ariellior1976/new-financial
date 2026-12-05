@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import axios from 'axios';
 import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff } from 'lucide-react';
 import './index.css';
@@ -11,6 +11,9 @@ import { loadProfile, profileText, SKIP_KEY, type StoredProfile } from './onboar
 import DataStamp from './data/DataStamp';
 import './data/data.css';
 import PriceChartModal from './data/PriceChartModal';
+import SecurityCard from './data/SecurityCard';
+import SecuritySearch from './data/SecuritySearch';
+import { useEscapeClose } from './data/useEscapeClose';
 import { fmtNum, fmtPct, fmtPrice, noData, tone, trendLabels, vixLabels } from './data/format';
 import { hasItems, isObj, type CompanyProfile, type MarketOverview, type ScreenerResponse, type ScreenerItem, type WatchlistResponse } from './data/types';
 
@@ -152,7 +155,8 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(
     () => !loadProfile() && !localStorage.getItem(SKIP_KEY)
   );
-  const [selectedStock, setSelectedStock] = useState<ScreenerItem | null>(null);
+  // Security card (stock or fund page)
+  const [cardTicker, setCardTicker] = useState<string | null>(null);
 
   // Audio Player State
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -262,7 +266,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         ? "סיכון ריכוזיות לקוחות גבוה (תלות במספר קטן של אינטגרטורים), תחרות גוברת מצד רכיבי הרכבה זולים מסין, ורגולציה מחמירה על ייצוא טכנולוגיות כטב\"מים." 
         : "Significant customer concentration risk (dependency on key defense aggregators), rising cheap component competition from Chinese manufacturers, and tight regulatory export controls."
     };
-    return bearCases[ticker] || (lang === 'he' ? "לא הוגדרו סיכונים ספציפיים עבור מנייה זו." : "No specific risks defined for this asset.");
+    return bearCases[ticker] ?? null;
   };
 
   const t = translations[lang];
@@ -375,8 +379,12 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   const [selectedProfile, setSelectedProfile] = useState<CompanyProfile | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const profileOverlayRef = useRef<HTMLDivElement>(null);
+  const closeProfile = useCallback(() => setProfileModalOpen(false), []);
+  useEscapeClose(profileOverlayRef, closeProfile, profileModalOpen);
 
   const openChartModal = (ticker: string) => setChartTicker(ticker);
+  const closeCard = useCallback(() => setCardTicker(null), []);
 
   const openProfileModal = async (ticker: string) => {
     setSelectedProfile(null);
@@ -487,7 +495,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
               <div className="empty-note small"><CloudOff size={14} /> {lang === 'he' ? 'אין נתונים כרגע' : 'No data right now'}</div>
             )}
             {watchlist?.items.map(stock => (
-              <button key={stock.Ticker} type="button" className="watch-item" onClick={() => openChartModal(stock.Ticker)}>
+              <button key={stock.Ticker} type="button" className="watch-item" onClick={() => setCardTicker(stock.Ticker)}>
                 <div className="watch-item-row">
                   <strong>{stock.Name}</strong>
                   <span className={`watch-change ${tone(stock.Change_1M)}`}>{fmtPct(stock.Change_1M, lang)}</span>
@@ -505,7 +513,8 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
 
         {/* Main Center Feed */}
         <div className="glass-panel main-feed">
-          
+          <SecuritySearch lang={lang} onSelect={setCardTicker} />
+
           {/* Collapsible Transcript & Podcast Card */}
           {podcasts.length > 0 && (
             <div className="podcast-transcript-card">
@@ -577,7 +586,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
                   <div
                     key={stock.Ticker}
                     className="stock-card clickable-card"
-                    onClick={() => setSelectedStock(stock)}
+                    onClick={() => setCardTicker(stock.Ticker)}
                   >
                     <div className="stock-card-header">
                       <div className="stock-card-title">
@@ -623,7 +632,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
                     </div>
 
                     <div className="card-click-prompt">
-                      <span>{lang === 'he' ? 'לחצו לפרטים נוספים ולסיכונים ➔' : 'Click for more details and risks ➔'}</span>
+                      <span>{lang === 'he' ? 'לחצו לכרטיס המלא: ביצוע מול המדד, תנודתיות, מכפיל, חוב ודיבידנד ➔' : 'Open the full card: vs. index, volatility, P/E, debt and dividend ➔'}</span>
                       <Info size={12} />
                     </div>
                   </div>
@@ -684,8 +693,8 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
                           <div 
                             key={st.symbol} 
                             className="deep-dive-stock-row clickable-row"
-                            onClick={() => openProfileModal(st.symbol)}
-                            title={lang === 'he' ? 'לחצו לפרופיל החברה' : 'Click for the company profile'}
+                            onClick={() => setCardTicker(st.symbol)}
+                            title={lang === 'he' ? 'לחצו לכרטיס המניה' : 'Open the stock card'}
                           >
                             <span className="stock-sym">{st.symbol.replace('.TA', '')}</span>
                             <span className="stock-name">{st.name}</span>
@@ -744,77 +753,25 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         )}
       </div>
 
+      {/* Security card: opened from the feed, the watchlist, the sector rows and the search box */}
+      {cardTicker && (
+        <SecurityCard
+          key={cardTicker}
+          ticker={cardTicker}
+          lang={lang}
+          onClose={closeCard}
+          onOpenChart={openChartModal}
+          onOpenProfile={openProfileModal}
+          extraRisk={getBearCase(cardTicker)}
+        />
+      )}
+
       {/* Price history modal (real data) */}
       {chartTicker && <PriceChartModal ticker={chartTicker} lang={lang} onClose={() => setChartTicker(null)} />}
 
-      {/* Bottom Sheet Drawer for Selected Stock */}
-      {selectedStock && (
-        <div className="bottom-sheet-overlay" onClick={() => setSelectedStock(null)}>
-          <div className="bottom-sheet-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="bottom-sheet-header">
-              <div className="bottom-sheet-meta">
-                <h3 className="bottom-sheet-ticker">{selectedStock.Ticker}</h3>
-                <span className="bottom-sheet-name">{selectedStock.Name || selectedStock.Ticker}</span>
-              </div>
-              <button className="bottom-sheet-close-btn" onClick={() => setSelectedStock(null)}>
-                <X size={24} />
-              </button>
-            </div>
-            
-            <div className="bottom-sheet-body">
-              <div className="bottom-sheet-section">
-                <h4 className="section-title"><TrendingUp size={16} /> {lang === 'he' ? 'מגמה וביצועים' : 'Trend and performance'}</h4>
-                <div className="info-grid">
-                  <div className="info-card">
-                    <span className="info-label">{lang === 'he' ? 'תשואה ב-6 חודשים' : '6-month return'}</span>
-                    <span className={`info-value ${tone(selectedStock.Return_6M)}`}>{fmtPct(selectedStock.Return_6M, lang)}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label"><AutoTerms text={lang === 'he' ? `מדד ${selectedStock.Benchmark.he} באותה תקופה` : `${selectedStock.Benchmark.en} over the same period`} /></span>
-                    <span className={`info-value ${tone(selectedStock.Benchmark_Return_6M)}`}>{fmtPct(selectedStock.Benchmark_Return_6M, lang)}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label"><AutoTerms text={lang === 'he' ? 'מגמה (ממוצע נע 50 ו-200 יום)' : 'Trend (50/200-day moving average)'} /></span>
-                    <span className="info-value text-accent">{trendLabels[selectedStock.Trend_Code]?.[lang]}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label"><Term id="volume">{lang === 'he' ? 'מחזור היום מול ממוצע 50 יום' : 'Volume today vs 50-day avg'}</Term></span>
-                    <span className="info-value">{selectedStock.Volume_Ratio === null ? noData(lang) : `x${fmtNum(selectedStock.Volume_Ratio, lang, 1)}`}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bottom-sheet-section">
-                <h4 className="section-title"><Zap size={16} /> {lang === 'he' ? 'נתונים פיננסיים' : 'Financials'}</h4>
-                <div className="info-grid">
-                  <div className="info-card">
-                    <span className="info-label"><Term id="fcf">{lang === 'he' ? 'צמיחת תזרים חופשי (שנתי)' : 'FCF growth (annual)'}</Term></span>
-                    <span className={`info-value ${tone(selectedStock.FCF_Growth)}`}>{fmtPct(selectedStock.FCF_Growth, lang)}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label"><Term id="roe">ROE</Term></span>
-                    <span className="info-value">{selectedStock.ROE === null ? noData(lang) : `${selectedStock.ROE.toFixed(1)}%`}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label"><Term id="eps-growth">{lang === 'he' ? 'צמיחת רווח למניה (רבעון)' : 'EPS growth (quarter)'}</Term></span>
-                    <span className={`info-value ${tone(selectedStock.EPS_Growth_Qtr)}`}>{fmtPct(selectedStock.EPS_Growth_Qtr, lang, 0)}</span>
-                  </div>
-                </div>
-                <DataStamp lang={lang} source={screener?.source} asOf={selectedStock.As_Of} delayed={false} />
-              </div>
-
-              <div className="bottom-sheet-section bear-case-container">
-                <h4 className="section-title bear"><ActivityIcon size={16} /> <AutoTerms text={lang === 'he' ? 'תרחיש דובי וסיכוני מפתח (Bear Case)' : 'Bear Case & Downside Risks'} /></h4>
-                <p className="bear-case-text"><AutoTerms text={getBearCase(selectedStock.Ticker)} exclude={['bear-case']} /></p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Company profile modal (descriptive, AI-written) */}
       {profileModalOpen && (
-        <div className="modal-overlay" onClick={() => setProfileModalOpen(false)}>
+        <div className="modal-overlay" ref={profileOverlayRef} onClick={closeProfile}>
           <div className="modal-content thesis-modal-content" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
             <div className="modal-header">
               <div style={{ display: 'flex', flexDirection: 'column' }}>
