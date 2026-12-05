@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet, GraduationCap } from 'lucide-react';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet, GraduationCap, Bell } from 'lucide-react';
 import './index.css';
 import Onboarding from './onboarding/Onboarding';
 import GlossaryProvider from './glossary/GlossaryProvider';
@@ -21,6 +21,11 @@ import LearningPath from './learn/LearningPath';
 import { lessons, type TryAction } from './learn/lessons';
 import { doneCount, isDone, useProgress } from './learn/progress';
 import './learn/learn.css';
+import AlertsPanel, { type AlertPrefill } from './alerts/AlertsPanel';
+import AlertToast from './alerts/AlertToast';
+import { useAlerts } from './alerts/store';
+import { useAlertChecker } from './alerts/useAlertChecker';
+import './alerts/alerts.css';
 import { fmtNum, fmtPct, fmtPrice, noData, tone, trendLabels, vixLabels } from './data/format';
 import { hasItems, isObj, type CompanyProfile, type MarketOverview, type ScreenerResponse, type ScreenerItem, type WatchlistResponse } from './data/types';
 
@@ -167,6 +172,11 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   // Virtual portfolio and its trade dialog
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [tradeReq, setTradeReq] = useState<TradeRequest | null>(null);
+  // Alerts: checked every few minutes while the page is open
+  const [alertsOpen, setAlertsOpen] = useState<false | { prefill: AlertPrefill | null }>(false);
+  const alertsState = useAlerts();
+  const unreadAlerts = alertsState.inbox.filter(f => !f.read).length;
+  const alertChecker = useAlertChecker(lang);
   // Learning path
   const [learnOpen, setLearnOpen] = useState<false | { lesson: string | null }>(false);
   const learning = useProgress();
@@ -403,6 +413,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   const closePortfolio = useCallback(() => setPortfolioOpen(false), []);
   const closeTrade = useCallback(() => setTradeReq(null), []);
   const closeLearn = useCallback(() => setLearnOpen(false), []);
+  const closeAlerts = useCallback(() => setAlertsOpen(false), []);
   const onLearnTry = (a: TryAction) => {
     if (a.kind === 'card') setCardTicker(a.symbol);
     else if (a.kind === 'portfolio') setPortfolioOpen(true);
@@ -446,6 +457,12 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         <button className="glossary-btn-modern" onClick={() => glossary.openPanel()} aria-label={lang === 'he' ? 'מילון מושגים' : 'Glossary'}>
           <BookOpen size={16} />
           <span className="top-btn-label">{lang === 'he' ? 'מילון מושגים' : 'Glossary'}</span>
+        </button>
+        <button className="alerts-btn-modern" onClick={() => setAlertsOpen({ prefill: null })}
+          aria-label={lang === 'he' ? `התראות${unreadAlerts ? `, ${unreadAlerts} חדשות` : ''}` : `Alerts${unreadAlerts ? `, ${unreadAlerts} new` : ''}`}>
+          <Bell size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'התראות' : 'Alerts'}</span>
+          {unreadAlerts > 0 && <span className="alerts-badge" aria-hidden="true">{unreadAlerts}</span>}
         </button>
         <button className="learn-btn-modern" onClick={() => setLearnOpen({ lesson: null })} aria-label={lang === 'he' ? 'מסלול למידה' : 'Learning path'}>
           <GraduationCap size={16} />
@@ -822,11 +839,25 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
           onOpenProfile={openProfileModal}
           extraRisk={getBearCase(cardTicker)}
           onTrade={setTradeReq}
+          onAlert={p => setAlertsOpen({ prefill: p })}
         />
       )}
 
       {/* Price history modal (real data) */}
       {chartTicker && <PriceChartModal ticker={chartTicker} lang={lang} onClose={() => setChartTicker(null)} />}
+
+      {/* Alerts panel, on top of a card it was opened from */}
+      {alertsOpen && (
+        <AlertsPanel
+          lang={lang}
+          prefill={alertsOpen.prefill}
+          onClose={closeAlerts}
+          onOpenCard={sym => { setAlertsOpen(false); setCardTicker(sym); }}
+          onCheckNow={alertChecker.check}
+          checking={alertChecker.checking}
+        />
+      )}
+      <AlertToast items={alertChecker.latest} lang={lang} onOpen={() => { alertChecker.dismissLatest(); setAlertsOpen({ prefill: null }); }} onDismiss={alertChecker.dismissLatest} />
 
       {/* Virtual trade, on top of the card or the portfolio */}
       {tradeReq && <TradeDialog key={`${tradeReq.symbol}-${tradeReq.side}`} {...tradeReq} lang={lang} onClose={closeTrade} />}

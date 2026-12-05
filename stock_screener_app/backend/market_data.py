@@ -247,8 +247,11 @@ def get_quotes(symbols: list[str]) -> dict:
             quotes[s] = {"price": round(st["last"] * scale, 4), "currency": currency,
                          "change_pct": st["change_pct"], "as_of": st["as_of"]}
         idx = {k: (float(closes[b["symbol"]].iloc[-1]) if b["symbol"] in closes else None) for k, b in BENCHMARKS.items()}
+        idx_stats = {k: (_stats(closes[b["symbol"]]) if b["symbol"] in closes else None) for k, b in BENCHMARKS.items()}
         fx = float(closes[FX_SYMBOL].iloc[-1]) if FX_SYMBOL in closes else None
         return {"quotes": quotes, "usd_ils": fx, "index": idx, "benchmarks": BENCHMARKS,
+                "index_change": {k: (v["change_pct"] if v else None) for k, v in idx_stats.items()},
+                "index_as_of": {k: (v["as_of"] if v else None) for k, v in idx_stats.items()},
                 "source": SOURCE, "fetched_at": now_iso()}
 
     return cached("quotes:" + ",".join(wanted), _fetch, ttl=timedelta(minutes=5),

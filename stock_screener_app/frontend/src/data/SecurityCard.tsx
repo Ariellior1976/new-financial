@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { Activity, LineChart as LineChartIcon, X } from 'lucide-react';
+import { Activity, Bell, LineChart as LineChartIcon, X } from 'lucide-react';
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import DataStamp from './DataStamp';
 import { fmtDate, fmtPct, fmtPrice, noData, tone } from './format';
@@ -20,6 +20,7 @@ interface Props {
   /** Hand-written risk notes for this security, if the app has any. */
   extraRisk?: string | null;
   onTrade?: (req: { symbol: string; name: string; side: 'buy' | 'sell'; kind?: string }) => void;
+  onAlert?: (p: { symbol: string; name: string; currency: string | null; price: number | null; type: string }) => void;
 }
 
 const typeLabel = (t: SecurityCardData['type'], lang: Lang) =>
@@ -86,7 +87,7 @@ function Fact({ label, value, explain, valueTone }: { label: React.ReactNode; va
 }
 
 /** One page per stock or fund: what it is, how it did against its index, how bumpy it is, and the basic numbers. */
-export default function SecurityCard({ ticker, lang, onClose, onOpenChart, onOpenProfile, extraRisk, onTrade }: Props) {
+export default function SecurityCard({ ticker, lang, onClose, onOpenChart, onOpenProfile, extraRisk, onTrade, onAlert }: Props) {
   const held = usePortfolio()?.holdings[ticker.toUpperCase()]?.qty ?? 0;
   const he = lang === 'he';
   const [data, setData] = useState<SecurityCardData | null>(null);
@@ -150,6 +151,11 @@ export default function SecurityCard({ ticker, lang, onClose, onOpenChart, onOpe
                 {held > 0 && (
                   <button type="button" className="mini-btn" onClick={() => onTrade({ symbol: data.ticker, name: data.name, side: 'sell', kind: data.type })}>
                     {he ? 'מכירה וירטואלית' : 'Virtual sell'}
+                  </button>
+                )}
+                {onAlert && (
+                  <button type="button" className="mini-btn" onClick={() => onAlert({ symbol: data.ticker, name: data.name, currency: data.currency, price: data.price, type: data.type })}>
+                    <Bell size={13} /> {he ? 'התראה' : 'Alert'}
                   </button>
                 )}
                 <span className="sc-note">

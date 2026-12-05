@@ -72,6 +72,12 @@ def get_quotes(symbols: str = ""):
     """Latest prices for the virtual portfolio (comma-separated symbols), plus USD/ILS and the two indices."""
     return md.get_quotes([s.strip() for s in symbols.split(",") if s.strip()])
 
+@app.get("/api/earnings")
+def get_earnings(symbols: str = ""):
+    """Next quarterly report date for each symbol (comma-separated)."""
+    import backend.security as security
+    return security.get_earnings([s.strip() for s in symbols.split(",") if s.strip()])
+
 @app.get("/api/market-overview")
 def get_market_overview():
     """Indices, VIX, USD/ILS and US sector ETFs, all real. Shape: {items, sectors, source, fetched_at}."""
