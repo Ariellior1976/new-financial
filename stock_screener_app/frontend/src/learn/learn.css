@@ -1,0 +1,72 @@
+/* Learning path */
+.learn-modal { max-width: 780px; max-height: 92vh; overflow: hidden; }
+.learn-modal .modal-header h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.4rem; }
+.learn-modal .modal-header h2:focus { outline: none; }
+
+.learn-progress { display: flex; align-items: center; gap: 0.8rem; font-weight: 700; color: var(--text-main); }
+.learn-progress-bar { flex: 1; height: 0.55rem; border-radius: 99px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+.learn-progress-bar span { display: block; height: 100%; background: var(--success); transition: width 0.3s ease; }
+
+.lesson-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.lesson-item {
+  width: 100%; display: flex; align-items: center; gap: 0.8rem; text-align: start; cursor: pointer;
+  background: rgba(148, 163, 184, 0.07); border: 1px solid var(--panel-border); border-radius: 12px;
+  padding: 0.7rem 0.9rem; color: var(--text-main); font: inherit;
+}
+.lesson-item:hover { border-color: var(--accent); }
+.lesson-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lesson-item.next { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.lesson-check {
+  flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; font-size: 0.85rem; background: rgba(148, 163, 184, 0.18); color: var(--text-muted);
+}
+.lesson-item.done .lesson-check { background: var(--success); color: #fff; }
+.lesson-title { flex: 1; font-weight: 600; }
+.lesson-meta { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; }
+.lesson-next { background: var(--accent); color: #fff; border-radius: 99px; padding: 0.1rem 0.55rem; font-weight: 700; }
+
+.lesson-back { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0 0 0.3rem; }
+.lesson-text p { line-height: 1.75; margin: 0 0 0.85rem; font-size: 1rem; }
+.lesson-terms { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; margin: 0.4rem 0 0.8rem; font-size: 0.9rem; }
+.lesson-try { margin-bottom: 0.4rem; }
+
+.quiz-q { border: none; margin: 0 0 1.1rem; padding: 0; }
+.quiz-q legend { font-weight: 700; margin-bottom: 0.5rem; line-height: 1.5; color: var(--text-main); }
+.quiz-options { display: flex; flex-direction: column; gap: 0.4rem; }
+.quiz-opt {
+  text-align: start; padding: 0.6rem 0.85rem; border-radius: 10px; border: 1px solid var(--panel-border);
+  background: rgba(148, 163, 184, 0.06); color: var(--text-main); font: inherit; cursor: pointer;
+}
+.quiz-opt:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.quiz-opt:disabled { cursor: default; opacity: 0.75; }
+.quiz-opt.right { border-color: var(--success); background: rgba(16, 185, 129, 0.12); opacity: 1; }
+.quiz-opt.wrong { border-color: var(--danger); background: rgba(239, 68, 68, 0.1); }
+.quiz-feedback { margin: 0.5rem 0 0; font-size: 0.9rem; line-height: 1.55; }
+.quiz-feedback.right strong { color: var(--success); }
+.quiz-feedback.wrong strong { color: var(--danger); }
+.quiz-done { display: flex; align-items: center; gap: 0.4rem; color: var(--success); font-weight: 700; margin: 0; }
+.lesson-nav { padding-top: 1rem; }
+.lesson-nav .primary-btn { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+/* Banner in the feed */
+.learn-banner {
+  width: 100%; display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.8rem; cursor: pointer; text-align: start;
+  padding: 0.7rem 1rem; border-radius: 12px; border: 1px solid var(--panel-border); background: rgba(16, 185, 129, 0.08);
+  color: var(--text-main); font: inherit;
+}
+.learn-banner:hover { border-color: var(--success); }
+.learn-banner:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.learn-banner-text { flex: 1; display: flex; flex-direction: column; gap: 0.15rem; }
+.learn-banner-text small { color: var(--text-muted); }
+.learn-banner .learn-progress-bar { flex: none; width: 6rem; }
+
+.learn-btn-modern {
+  display: flex; align-items: center; gap: 0.45rem; padding: 0.5rem 0.9rem; border-radius: 99px;
+  border: 1px solid var(--panel-border); background: rgba(0, 0, 0, 0.45); color: #fff; font: inherit; font-weight: 700; cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+[data-theme='light'] .learn-btn-modern { background: rgba(255, 255, 255, 0.7); color: #1e293b; }
+.learn-btn-modern:hover { border-color: var(--accent); }
+@media (max-width: 640px) { .learn-btn-modern { padding: 0.5rem 0.65rem; } .learn-banner .learn-progress-bar { display: none; } }
+@media (prefers-reduced-motion: reduce) { .learn-progress-bar span { transition: none; } }

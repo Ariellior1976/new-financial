@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet } from 'lucide-react';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet, GraduationCap } from 'lucide-react';
 import './index.css';
 import Onboarding from './onboarding/Onboarding';
 import GlossaryProvider from './glossary/GlossaryProvider';
@@ -17,6 +17,10 @@ import { useEscapeClose } from './data/useEscapeClose';
 import PortfolioView from './portfolio/PortfolioView';
 import TradeDialog, { type TradeRequest } from './portfolio/TradeDialog';
 import './portfolio/portfolio.css';
+import LearningPath from './learn/LearningPath';
+import { lessons, type TryAction } from './learn/lessons';
+import { doneCount, isDone, useProgress } from './learn/progress';
+import './learn/learn.css';
 import { fmtNum, fmtPct, fmtPrice, noData, tone, trendLabels, vixLabels } from './data/format';
 import { hasItems, isObj, type CompanyProfile, type MarketOverview, type ScreenerResponse, type ScreenerItem, type WatchlistResponse } from './data/types';
 
@@ -163,6 +167,11 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   // Virtual portfolio and its trade dialog
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [tradeReq, setTradeReq] = useState<TradeRequest | null>(null);
+  // Learning path
+  const [learnOpen, setLearnOpen] = useState<false | { lesson: string | null }>(false);
+  const learning = useProgress();
+  const learnDone = doneCount(learning);
+  const learnNext = lessons.find(l => !isDone(learning, l.id));
 
   // Audio Player State
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -393,6 +402,17 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   const closeCard = useCallback(() => setCardTicker(null), []);
   const closePortfolio = useCallback(() => setPortfolioOpen(false), []);
   const closeTrade = useCallback(() => setTradeReq(null), []);
+  const closeLearn = useCallback(() => setLearnOpen(false), []);
+  const onLearnTry = (a: TryAction) => {
+    if (a.kind === 'card') setCardTicker(a.symbol);
+    else if (a.kind === 'portfolio') setPortfolioOpen(true);
+    else if (a.kind === 'glossary') glossary.openPanel(a.termId);
+    else {
+      // The questionnaire is a full-screen flow of its own.
+      setLearnOpen(false);
+      setOnboardingOpen(true);
+    }
+  };
 
   const openProfileModal = async (ticker: string) => {
     setSelectedProfile(null);
@@ -426,6 +446,10 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         <button className="glossary-btn-modern" onClick={() => glossary.openPanel()} aria-label={lang === 'he' ? 'מילון מושגים' : 'Glossary'}>
           <BookOpen size={16} />
           <span className="top-btn-label">{lang === 'he' ? 'מילון מושגים' : 'Glossary'}</span>
+        </button>
+        <button className="learn-btn-modern" onClick={() => setLearnOpen({ lesson: null })} aria-label={lang === 'he' ? 'מסלול למידה' : 'Learning path'}>
+          <GraduationCap size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'מסלול למידה' : 'Learning path'}</span>
         </button>
         <button className="portfolio-btn-modern" onClick={() => setPortfolioOpen(true)} aria-label={lang === 'he' ? 'התיק הווירטואלי' : 'Virtual portfolio'}>
           <Wallet size={16} />
@@ -525,6 +549,20 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
 
         {/* Main Center Feed */}
         <div className="glass-panel main-feed">
+          {learnNext && (
+            <button type="button" className="learn-banner" onClick={() => setLearnOpen({ lesson: learnDone > 0 ? learnNext.id : null })}>
+              <GraduationCap size={22} aria-hidden="true" />
+              <span className="learn-banner-text">
+                <strong>
+                  {learnDone === 0
+                    ? lang === 'he' ? `חדשים בהשקעות? מסלול למידה של ${lessons.length} שיעורים קצרים` : `New to investing? A path of ${lessons.length} short lessons`
+                    : lang === 'he' ? `להמשיך ללמוד: ${learnNext.title.he}` : `Continue: ${learnNext.title.en}`}
+                </strong>
+                <small>{lang === 'he' ? `${learnDone} מתוך ${lessons.length} הושלמו` : `${learnDone} of ${lessons.length} done`}</small>
+              </span>
+              <span className="learn-progress-bar" aria-hidden="true"><span style={{ width: `${(learnDone / lessons.length) * 100}%` }} /></span>
+            </button>
+          )}
           <SecuritySearch lang={lang} onSelect={setCardTicker} />
 
           {/* Collapsible Transcript & Podcast Card */}
@@ -764,6 +802,9 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
           </div>
         )}
       </div>
+
+      {/* Learning path (lowest, so cards and the portfolio opened from a lesson show on top) */}
+      {learnOpen && <LearningPath lang={lang} onClose={closeLearn} onTry={onLearnTry} initialLesson={learnOpen.lesson} />}
 
       {/* Virtual portfolio (under the card, so a card opened from it shows on top) */}
       {portfolioOpen && (
