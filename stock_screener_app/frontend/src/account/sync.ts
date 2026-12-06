@@ -1,4 +1,4 @@
-// Keeps this browser's alert rules and virtual portfolio in step with its account: every device
+// Keeps this browser's alert rules, virtual portfolio and learning progress in step with its account: every device
 // linked to the same Telegram chat. The server keeps one versioned copy; a write names the version
 // it was based on, and a 409 answer means another device wrote first, so we merge and try again.
 
@@ -6,6 +6,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import axios from 'axios';
 import { getAlerts, saveAlerts, useAlerts } from '../alerts/store';
 import { authHeaders, getDeviceToken } from '../alerts/telegram';
+import { getProgress, replaceProgress, useProgress } from '../learn/progress';
 import { getPortfolio, savePortfolio, usePortfolio, type Portfolio } from '../portfolio/store';
 import { merge, same, type Shared } from './merge';
 
@@ -76,7 +77,7 @@ export async function syncAccount(lang: 'he' | 'en') {
       if (res.status !== 200) return; // not linked yet, or Telegram is off on this server
       const srv = res.data as { version: number; state: Shared | null; devices: number };
       const base = readJSON<Base>(BASE_KEY);
-      const local: Shared = { rules: getAlerts().rules, portfolio: getPortfolio() };
+      const local: Shared = { rules: getAlerts().rules, portfolio: getPortfolio(), learning: getProgress() };
 
       let next = local;
       if (srv.state && !(base && base.version === srv.version)) {
@@ -89,6 +90,7 @@ export async function syncAccount(lang: 'he' | 'en') {
       }
       if (!same(next.rules, local.rules)) saveAlerts({ ...getAlerts(), rules: next.rules });
       if (!same(next.portfolio, local.portfolio)) savePortfolio(next.portfolio);
+      if (next.learning && !same(next.learning, local.learning)) replaceProgress(next.learning);
 
       if (srv.state && same(next, srv.state)) {
         localStorage.setItem(BASE_KEY, JSON.stringify({ version: srv.version, state: srv.state }));
@@ -122,9 +124,10 @@ export async function syncAccount(lang: 'he' | 'en') {
 export function useAccountSync(lang: 'he' | 'en') {
   const alerts = useAlerts();
   const portfolio = usePortfolio();
+  const progress = useProgress();
   const key = `${alerts.rules.length}|${JSON.stringify(alerts.rules.map(r => [r.id, r.threshold, r.enabled, r.rearm ?? 0, r.firedKeys.length]))}|${
     portfolio ? `${portfolio.trades.length}|${portfolio.cash}|${portfolio.snapshots.length}|${portfolio.commission.pct}|${portfolio.commission.minILS}` : '-'
-  }`;
+  }|${JSON.stringify(progress.answers)}`;
 
   useEffect(() => {
     const t = window.setTimeout(() => syncAccount(lang), 1500);

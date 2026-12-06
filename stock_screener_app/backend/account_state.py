@@ -8,6 +8,7 @@ handler only ever stores the validated copy this module returns.
 from __future__ import annotations
 
 import math
+import re
 
 from backend import alert_rules
 from backend import market_data as md
@@ -16,6 +17,8 @@ MAX_BODY_BYTES = 512_000
 MAX_TRADES = 2000
 MAX_SNAPSHOTS = 2000
 MAX_HOLDINGS = 60
+MAX_LESSONS = 60
+MAX_QUESTIONS = 10
 
 
 class Invalid(ValueError):
@@ -159,12 +162,36 @@ def clean_portfolio(p) -> dict | None:
     }
 
 
+LESSON_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+
+def clean_learning(v) -> dict:
+    """Quiz answers per lesson: {"answers": {lesson_id: [option index or null, ...]}}."""
+    _obj(v, {"answers"}, {"answers"})
+    answers = v["answers"]
+    if not isinstance(answers, dict) or len(answers) > MAX_LESSONS:
+        raise Invalid("answers")
+    out = {}
+    for lesson, picks in answers.items():
+        if not isinstance(lesson, str) or not LESSON_ID.match(lesson):
+            raise Invalid("lesson id")
+        out[lesson] = [None if x is None else int(_num(x, 0, 9)) for x in _list(picks, MAX_QUESTIONS)]
+        if any(x is not None and x != int(x) for x in picks):
+            raise Invalid("option")
+    return {"answers": out}
+
+
 def clean_state(raw) -> dict:
-    _obj(raw, {"rules", "portfolio"}, {"rules", "portfolio"})
+    """Rules and portfolio are required. Learning progress is optional: a browser from before it
+    was shared does not send it, and the server then keeps the stored copy (see put_state)."""
+    _obj(raw, {"rules", "portfolio", "learning"}, {"rules", "portfolio"})
     rules = [clean_rule(r) for r in _list(raw["rules"], alert_rules.MAX_RULES)]
     if len({r["id"] for r in rules}) != len(rules):
         raise Invalid("duplicate rule ids")
-    return {"rules": rules, "portfolio": clean_portfolio(raw["portfolio"])}
+    out = {"rules": rules, "portfolio": clean_portfolio(raw["portfolio"])}
+    if raw.get("learning") is not None:
+        out["learning"] = clean_learning(raw["learning"])
+    return out
 
 
 def portfolio_summary(p: dict | None) -> dict | None:

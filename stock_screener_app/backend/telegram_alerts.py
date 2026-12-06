@@ -288,6 +288,12 @@ def put_state(device_token: str, base_version, raw_state, lang: str, restore: st
         d = _linked_device(conn, device_token, restore)
         chat = d["chat_id"]
         conn.execute("INSERT OR IGNORE INTO accounts (chat_id, lang, updated) VALUES (?, ?, ?)", (chat, lang, now))
+        if "learning" not in state:
+            # An older page that does not know about learning progress must not erase it.
+            row = conn.execute("SELECT state_json FROM accounts WHERE chat_id = ?", (chat,)).fetchone()
+            kept = (json.loads(row[0]) if row and row[0] else {}).get("learning")
+            if kept is not None:
+                state["learning"] = kept
         cur = conn.execute("UPDATE accounts SET state_json = ?, version = version + 1, updated = ?, lang = ? "
                            "WHERE chat_id = ? AND version = ?",
                            (json.dumps(state, ensure_ascii=False), now, lang, chat, base_version))
@@ -410,7 +416,7 @@ def handle_update(u: dict):
                 others = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ? AND token_hash != ?",
                                       (chat_id, d["token_hash"])).fetchone()[0]
         if d and others:
-            send(chat_id, f"מכשיר נוסף חובר. ההתראות והתיק הווירטואלי משותפים עכשיו ל-{others + 1} מכשירים.\n\n" + HELP_HE)
+            send(chat_id, f"מכשיר נוסף חובר. ההתראות, התיק הווירטואלי וההתקדמות בשיעורים משותפים עכשיו ל-{others + 1} מכשירים.\n\n" + HELP_HE)
         elif d:
             send(chat_id, "מחובר. מעכשיו ההתראות שהגדרת באתר יישלחו לכאן, גם כשהאתר סגור. הבדיקה רצה כל 5 דקות.\n\n" + HELP_HE)
         else:

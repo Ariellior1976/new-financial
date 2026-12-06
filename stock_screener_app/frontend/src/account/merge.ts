@@ -4,11 +4,15 @@
 // the portfolio differently, the newer one is kept and the other is returned as `lost`.
 
 import type { Rule } from '../alerts/store';
+import { lessons } from '../learn/lessons';
+import type { Progress } from '../learn/progress';
 import type { Portfolio, Snapshot } from '../portfolio/store';
 
 export interface Shared {
   rules: Rule[];
   portfolio: Portfolio | null;
+  /** Missing on the server until some device sends it. */
+  learning?: Progress;
 }
 
 /** Stable text for comparing: sorted keys, null and undefined treated alike (the server drops them). */
@@ -85,8 +89,46 @@ export function mergePortfolio(
   return { portfolio: local, lost: server };
 }
 
+/**
+ * Quiz answers per lesson. A lesson reset on one side (gone from it, unchanged on the other) stays
+ * reset; when both sides answered differently, a right answer beats a wrong one and any answer
+ * beats an empty one, so a lesson finished on either device stays finished.
+ */
+export function mergeLearning(base: Progress | null | undefined, local: Progress, server: Progress | undefined): Progress {
+  if (!server) return local;
+  const b = base?.answers ?? {};
+  const l = local.answers;
+  const s = server.answers;
+  const out: Progress['answers'] = {};
+  for (const id of new Set([...Object.keys(l), ...Object.keys(s)])) {
+    const lo = l[id], so = s[id], ba = b[id];
+    if (!lo) {
+      if (!(ba && same(so, ba))) out[id] = so; // reset here, unless the server changed it since
+      continue;
+    }
+    if (!so) {
+      if (!(ba && same(lo, ba))) out[id] = lo; // reset on another device, unless changed here since
+      continue;
+    }
+    if (same(lo, so) || (ba && same(lo, ba))) out[id] = so;
+    else if (ba && same(so, ba)) out[id] = lo;
+    else {
+      const quiz = lessons.find(x => x.id === id)?.quiz ?? [];
+      const n = Math.max(lo.length, so.length);
+      out[id] = Array.from({ length: n }, (_, i) => {
+        const right = quiz[i]?.correct;
+        if (lo[i] === right) return lo[i];
+        if (so[i] === right) return so[i];
+        return lo[i] ?? so[i] ?? null;
+      });
+    }
+  }
+  return { answers: out };
+}
+
 export function merge(base: Shared | null, local: Shared, server: Shared): { next: Shared; lost: Portfolio | null } {
   const rules = mergeRules(base ? base.rules : null, local.rules, server.rules);
   const { portfolio, lost } = mergePortfolio(base ? base.portfolio : undefined, local.portfolio, server.portfolio);
-  return { next: { rules, portfolio }, lost };
+  const learning = mergeLearning(base?.learning, local.learning ?? { answers: {} }, server.learning);
+  return { next: { rules, portfolio, learning }, lost };
 }

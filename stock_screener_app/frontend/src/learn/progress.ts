@@ -1,4 +1,4 @@
-// Learning progress, kept in this browser.
+// Learning progress, kept in this browser and shared with the account's other devices (account/sync.ts).
 import { useSyncExternalStore } from 'react';
 import { lessons } from './lessons';
 
@@ -30,6 +30,11 @@ function save(p: Progress) {
   current = p;
   localStorage.setItem(KEY, JSON.stringify(p));
   listeners.forEach(l => l());
+}
+
+/** Replace the whole progress (used by account sync). */
+export function replaceProgress(p: Progress) {
+  save(p);
 }
 
 export function answer(lessonId: string, qIndex: number, option: number | null) {
