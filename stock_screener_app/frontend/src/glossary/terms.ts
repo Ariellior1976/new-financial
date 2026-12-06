@@ -837,6 +837,62 @@ export const terms: GlossaryTerm[] = [
     },
     related: ['capital-gains-tax', 'management-fee'],
   },
+  {
+    id: 'fx-fee',
+    category: 'costs',
+    name: { he: 'עמלת המרת מטבע', en: 'Currency conversion fee' },
+    en: 'FX fee',
+    aliases: ['עמלת המרת מטבע', 'עמלת המרה', 'המרת מטבע', 'currency conversion fee', 'fx fee'],
+    short: {
+      he: 'מה שגובה הבנק או בית ההשקעות כשממירים שקלים לדולרים כדי לקנות נייר ערך בחו״ל, ושוב כשממירים חזרה. לפעמים העמלה מופיעה כאחוז, ולפעמים היא מוסתרת בשער ההמרה.',
+      en: 'What a bank or broker charges to convert shekels to dollars to buy a security abroad, and again on the way back. Sometimes it is shown as a percentage, sometimes it is hidden in the exchange rate.',
+    },
+    example: {
+      he: 'עמלה של 0.5% על המרה של 20,000 ₪ היא 100 ₪, עוד לפני הקנייה.',
+      en: 'A 0.5% fee on converting ₪20,000 is ₪100, before you have bought anything.',
+    },
+    related: ['commission', 'foreign-broker'],
+  },
+  {
+    id: 'foreign-broker',
+    category: 'costs',
+    name: { he: 'ברוקר זר', en: 'Foreign broker' },
+    en: 'Foreign broker',
+    aliases: ['ברוקר זר', 'ברוקרים זרים', 'ברוקר בחו"ל', 'ברוקר בחו״ל', 'foreign broker'],
+    short: {
+      he: 'חברת מסחר מחו״ל שמאפשרת לתושבי ישראל לפתוח חשבון. היא מפוקחת במדינה שלה, לא מנכה מס בישראל, ולכן מי שמשתמש בה מדווח ומשלם את המס בעצמו.',
+      en: 'A trading firm abroad that lets Israeli residents open an account. It is supervised in its own country and does not withhold Israeli tax, so its users report and pay the tax themselves.',
+    },
+    related: ['capital-gains-tax', 'w8ben', 'fx-fee'],
+  },
+  {
+    id: 'w8ben',
+    category: 'costs',
+    name: { he: 'טופס W-8BEN', en: 'Form W-8BEN' },
+    en: 'W-8BEN',
+    aliases: ['W-8BEN', 'W8BEN', 'W-8 BEN'],
+    short: {
+      he: 'טופס אמריקאי שבו מצהירים שאינך תושב ארה״ב. בזכותו מנוכה בארה״ב מס של 25% על דיבידנדים במקום 30%, לפי אמנת המס בין ישראל לארה״ב. בתי השקעות מבקשים אותו בפתיחת החשבון.',
+      en: 'A US form declaring that you are not a US resident. With it, the US withholds 25% on dividends instead of 30%, under the Israel-US tax treaty. Brokers ask for it when you open the account.',
+    },
+    related: ['dividend', 'foreign-broker'],
+  },
+  {
+    id: 'loss-offset',
+    category: 'costs',
+    name: { he: 'קיזוז הפסדים', en: 'Loss offsetting' },
+    en: 'Loss offset',
+    aliases: ['קיזוז הפסדים', 'קיזוז הפסד', 'קיזוז מס', 'loss offset', 'tax-loss offset'],
+    short: {
+      he: 'הפסד שמומש במכירה מקטין את הרווח שעליו משלמים מס באותה שנה. בבנק ובבית השקעות ישראלי הקיזוז נעשה אוטומטית בתוך אותו חשבון.',
+      en: 'A loss realised on a sale reduces the gain you pay tax on in the same year. At an Israeli bank or broker this happens automatically within the same account.',
+    },
+    example: {
+      he: 'רווח של 8,000 ₪ במניה אחת והפסד של 3,000 ₪ בשנייה: משלמים 25% על 5,000 ₪, כלומר 1,250 ₪.',
+      en: 'A ₪8,000 gain on one stock and a ₪3,000 loss on another: 25% on ₪5,000, which is ₪1,250.',
+    },
+    related: ['capital-gains-tax', 'realized-gain'],
+  },
 ];
 
 export const termsById: Record<string, GlossaryTerm> = Object.fromEntries(terms.map(t => [t.id, t]));

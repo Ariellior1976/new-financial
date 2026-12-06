@@ -11,7 +11,8 @@ export type TryAction =
   | { kind: 'card'; symbol: string; label: Text }
   | { kind: 'portfolio'; label: Text }
   | { kind: 'glossary'; termId?: string; label: Text }
-  | { kind: 'onboarding'; label: Text };
+  | { kind: 'onboarding'; label: Text }
+  | { kind: 'guide'; label: Text };
 
 export interface Quiz {
   q: Text;
@@ -443,6 +444,54 @@ export const lessons: Lesson[] = [
         ],
         correct: 1,
         explain: { he: 'אף אחד לא יודע לזהות מראש את התחתית. סכום קבוע מוריד את הצורך לנחש.', en: 'Nobody can spot the bottom in advance. A fixed sum removes the need to guess.' },
+      },
+    ],
+  },
+  {
+    id: 'real-money',
+    stage: 3,
+    minutes: 5,
+    title: { he: 'מהתרגול לכסף אמיתי', en: 'From practice to real money' },
+    body: {
+      he: [
+        'בתיק הווירטואלי שום החלטה לא עולה כסף. בחשבון אמיתי יש שלושה דברים שלא היו שם: עמלות שיורדות כל שנה, מס כשמוכרים ברווח, ותחושה אחרת כשהשוק יורד.',
+        'דמי ניהול נראים קטנים, אבל הם מצטברים. 10,000 ₪ בהתחלה ועוד 500 ₪ בכל חודש, 20 שנה, בתשואה של 7% בשנה לפני דמי ניהול: עם 0.1% נשארים כ-290,000 ₪, ועם 1% כ-260,000 ₪. ההפרש של כ-30,000 ₪ הוא בערך מה שהופקד ב-5 שנים.',
+        'אפשר לפתוח חשבון בבנק, בבית השקעות ישראלי או בברוקר זר. אותה קרן עולה אותו מחיר בכולם. ההבדלים הם העמלות, מי מפקח על הגוף, ומי מטפל במס.',
+        'בבנק ובבית השקעות ישראלי המס מנוכה בשבילך. בברוקר זר המס לא מנוכה, ומדווחים ומשלמים לבד.',
+        'המס על מניה שנקנתה בדולרים מחושב בשקלים. קנית ב-2,500 דולר כשהדולר היה 3.6 ₪ (9,000 ₪) ומכרת ב-3,200 דולר כשהוא 3.8 ₪ (12,160 ₪): הרווח החייב במס הוא 3,160 ₪, והמס 790 ₪. חלק מהרווח הזה בא מעליית הדולר ולא מהמניה.',
+        'במדריך "מעבר לכסף אמיתי" אפשר להכניס מספרים משלך ולראות את החישובים.',
+      ],
+      en: [
+        'In the virtual portfolio no decision costs money. A real account adds three things: fees that come off every year, tax when you sell at a gain, and a different feeling when the market falls.',
+        'Management fees look small but they add up. ₪10,000 at the start plus ₪500 a month for 20 years at 7% a year before fees: at 0.1% you end with about ₪290,000, at 1% about ₪260,000. The ₪30,000 gap is roughly five years of deposits.',
+        'You can open an account at a bank, an Israeli brokerage or a foreign broker. The same fund costs the same in each. The differences are the fees, who supervises the firm, and who deals with the tax.',
+        'At an Israeli bank or brokerage the tax is withheld for you. A foreign broker does not withhold it, so you report and pay yourself.',
+        'Tax on a stock bought in dollars is worked out in shekels. Bought for $2,500 at ₪3.6 (₪9,000) and sold for $3,200 at ₪3.8 (₪12,160): the taxable gain is ₪3,160 and the tax ₪790. Part of that gain came from the dollar rising, not from the stock.',
+        'In the "Moving to real money" guide you can enter your own numbers and see the calculations.',
+      ],
+    },
+    terms: ['management-fee', 'foreign-broker', 'capital-gains-tax', 'fx-fee'],
+    tryIt: { kind: 'guide', label: { he: 'לפתוח את המדריך ולחשב עם מספרים משלך', en: 'Open the guide and use your own numbers' } },
+    quiz: [
+      {
+        q: { he: 'פתחת חשבון בברוקר זר ומכרת מניה ברווח. מי משלם את המס לרשות המסים?', en: 'You use a foreign broker and sold a stock at a gain. Who pays the tax to the Israel Tax Authority?' },
+        options: [
+          { he: 'הברוקר מנכה אותו אוטומטית', en: 'The broker withholds it automatically' },
+          { he: 'אתה מדווח ומשלם בעצמך', en: 'You report and pay it yourself' },
+          { he: 'אין מס על רווח בחו״ל', en: 'There is no tax on gains abroad' },
+        ],
+        correct: 1,
+        explain: { he: 'ברוקר זר לא מנכה מס ישראלי. הדיווח והתשלום הם באחריותך.', en: 'A foreign broker does not withhold Israeli tax. Reporting and paying are up to you.' },
+      },
+      {
+        q: { he: 'מניה בדולרים לא זזה, אבל הדולר עלה מ-3.5 ל-3.8 ₪ ומכרת. יש רווח חייב במס?', en: 'A dollar stock did not move, but the dollar rose from ₪3.5 to ₪3.8 and you sold. Is there a taxable gain?' },
+        options: [
+          { he: 'לא, המניה לא עלתה', en: 'No, the stock did not rise' },
+          { he: 'כן, כי המס מחושב בשקלים', en: 'Yes, because the tax is worked out in shekels' },
+          { he: 'רק אם מכרת בחו״ל', en: 'Only if you sold abroad' },
+        ],
+        correct: 1,
+        explain: { he: 'בחישוב הבסיסי העלות והתמורה מתורגמות לשקלים, ולכן עליית הדולר יוצרת רווח בשקלים. בחוק יש כללים נוספים שיכולים לשנות את זה במקרים מסוימים.', en: 'In the basic calculation cost and proceeds are converted to shekels, so a rising dollar creates a shekel gain. The law has further rules that can change this in some cases.' },
       },
     ],
   },
