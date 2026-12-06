@@ -134,6 +134,8 @@ export interface SecurityCardData extends Sourced {
   industry: string | null;
   market_cap: number | null;
   about_en: string | null;
+  /** False when Yahoo refused the details call: description, sector and financials are unknown, not empty. */
+  details_available?: boolean;
   benchmark: Benchmark;
   performance: Record<'1y' | '3y' | '5y' | '1y_index' | '3y_index' | '5y_index', number | null>;
   risk: {
@@ -152,7 +154,7 @@ export interface SecurityCardData extends Sourced {
     revenue_growth_pct: number | null;
     debt_to_equity: number | null;
     cash_exceeds_debt: boolean | null;
-    dividend_yield_pct: number;
+    dividend_yield_pct: number | null;
     payout_ratio_pct: number | null;
   };
   fund?: {

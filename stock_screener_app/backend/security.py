@@ -189,7 +189,9 @@ def _highlights(card: dict) -> list[dict]:
             h.append({"kind": "risk", "he": f"החוב גבוה: פי {fin['debt_to_equity']:.1f} מההון העצמי.",
                       "en": f"Debt is high: {fin['debt_to_equity']:.1f}x equity."})
         dy = fin.get("dividend_yield_pct")
-        if dy:
+        if dy is None:
+            pass  # unknown: say nothing rather than "no dividend"
+        elif dy:
             h.append({"kind": "info", "he": f"מחלקת דיבידנד של כ-{dy:.1f}% מהמחיר בשנה.", "en": f"Pays a dividend of about {dy:.1f}% of the price a year."})
         else:
             h.append({"kind": "info", "he": "לא מחלקת דיבידנד כרגע.", "en": "Pays no dividend at present."})
@@ -247,6 +249,9 @@ def get_security(ticker: str) -> dict | None:
         except Exception as e:
             print(f"[security] info failed for {ticker}: {e}")
             info = {}
+        # Whether Yahoo answered the details call. When it refuses (as it does from some hosts),
+        # missing fields mean "unknown", never "zero" or "none".
+        details_ok = bool(info.get("quoteType") or info.get("marketCap") or info.get("longBusinessSummary"))
         if not info.get("regularMarketPrice"):
             info = {**_chart_info(t), **{k: v for k, v in info.items() if v is not None}}
         history = md.get_price_history(ticker)
@@ -277,6 +282,7 @@ def get_security(ticker: str) -> dict | None:
             "industry": info.get("industry"),
             "market_cap": _num(info.get("marketCap")),
             "about_en": _first_sentence(info.get("longBusinessSummary")),
+            "details_available": details_ok,
             "benchmark": md.benchmark_for(ticker),
             "performance": {
                 **{f"{y}y": _returns(points, "price", y) for y in (1, 3, 5)},
@@ -306,7 +312,7 @@ def get_security(ticker: str) -> dict | None:
                 "revenue_growth_pct": None if info.get("revenueGrowth") is None else round(_num(info["revenueGrowth"]) * 100, 1),
                 "debt_to_equity": None if de is None else round(de / 100, 2),
                 "cash_exceeds_debt": None if debt is None or cash is None else cash > debt,
-                "dividend_yield_pct": _num(info.get("dividendYield")) or 0.0,
+                "dividend_yield_pct": (_num(info.get("dividendYield")) or 0.0) if details_ok else None,
                 "payout_ratio_pct": None if info.get("payoutRatio") is None else round(_num(info["payoutRatio"]) * 100),
             }
         elif qtype in ("ETF", "MUTUALFUND"):
@@ -316,7 +322,7 @@ def get_security(ticker: str) -> dict | None:
                 "total_assets": _num(info.get("totalAssets")),
                 "category": info.get("category"),
                 "family": info.get("fundFamily"),
-                "dividend_yield_pct": _num(info.get("dividendYield")),
+                "dividend_yield_pct": (_num(info.get("dividendYield")) or 0.0) if details_ok else None,
                 "top_holdings": _top_holdings(t),
             }
 
