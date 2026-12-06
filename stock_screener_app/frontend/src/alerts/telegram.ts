@@ -1,9 +1,9 @@
 // Telegram link for alerts. The server gives this browser a secret device token when linking;
 // the token is the only thing that ties the browser to the Telegram chat.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
-import { getPortfolio, usePortfolio } from '../portfolio/store';
-import { getAlerts, mergeServerFired, useAlerts } from './store';
+import { mergeServerFired } from './store';
+import { forgetAccount, SYNC_EVENT } from '../account/sync';
 
 const TOKEN_KEY = 'alpha-telegram-token';
 const SINCE_KEY = 'alpha-telegram-since';
@@ -23,7 +23,7 @@ export interface TelegramStatus {
 }
 
 export const getDeviceToken = () => localStorage.getItem(TOKEN_KEY);
-const auth = () => {
+export const authHeaders = () => {
   const t = getDeviceToken();
   if (!t) return undefined;
   const r = localStorage.getItem(RESTORE_KEY);
@@ -33,7 +33,7 @@ const auth = () => {
 export async function fetchStatus(): Promise<TelegramStatus | null> {
   try {
     const since = Number(localStorage.getItem(SINCE_KEY) || 0);
-    const res = await axios.get('/api/telegram/status', { headers: auth(), params: { since } });
+    const res = await axios.get('/api/telegram/status', { headers: authHeaders(), params: { since } });
     const d = res.data;
     if (!d || typeof d.configured !== 'boolean') return null;
     if (Array.isArray(d.fired) && d.fired.length) {
@@ -46,8 +46,8 @@ export async function fetchStatus(): Promise<TelegramStatus | null> {
     }
     if (d.known && typeof d.restore === 'string') localStorage.setItem(RESTORE_KEY, d.restore);
     if (d.known && d.linked === false) localStorage.removeItem(RESTORE_KEY);
-    // The server had lost this link and rebuilt it: send the rules again right away.
-    if (d.restored && d.linked) syncNow(d.lang === 'en' ? 'en' : 'he');
+    // Newly linked, or the server rebuilt a lost link: share this device's rules and portfolio now.
+    if (d.linked && (d.restored || !localStorage.getItem('alpha-account-base'))) window.dispatchEvent(new Event(SYNC_EVENT));
     return d as TelegramStatus;
   } catch {
     return null;
@@ -61,7 +61,7 @@ export async function startLink(): Promise<string | null> {
     localStorage.setItem(TOKEN_KEY, res.data.device_token);
     localStorage.setItem(SINCE_KEY, '0');
     localStorage.removeItem(RESTORE_KEY);
-    await syncNow('he');
+    forgetAccount();
     return res.data.url as string;
   } catch {
     return null;
@@ -70,55 +70,25 @@ export async function startLink(): Promise<string | null> {
 
 export async function unlink() {
   try {
-    await axios.delete('/api/telegram/link', { headers: auth() });
+    await axios.delete('/api/telegram/link', { headers: authHeaders() });
   } finally {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(SINCE_KEY);
     localStorage.removeItem(RESTORE_KEY);
+    forgetAccount();
   }
 }
 
 export async function sendTest(): Promise<boolean> {
   try {
-    return !!(await axios.post('/api/telegram/test', null, { headers: auth() })).data?.ok;
+    return !!(await axios.post('/api/telegram/test', null, { headers: authHeaders() })).data?.ok;
   } catch {
     return false;
   }
 }
 
-/** What the server needs: the rules, and for the drawdown rule a summary of the virtual portfolio. */
-export async function syncNow(lang: 'he' | 'en') {
-  if (!getDeviceToken()) return;
-  const p = getPortfolio();
-  const portfolio = p
-    ? {
-        cash: p.cash,
-        peak: Math.max(0, ...p.snapshots.map(s => s.value)),
-        holdings: Object.values(p.holdings).map(h => ({ symbol: h.symbol, qty: h.qty })),
-      }
-    : null;
-  try {
-    await axios.put('/api/telegram/sync', { rules: getAlerts().rules, portfolio, lang }, { headers: auth() });
-  } catch {
-    /* next change or the periodic sync will retry */
-  }
-}
-
 /** Keeps the server copy in step: sync after any change, and pick up what the server sent. */
 export function useTelegramSync(lang: 'he' | 'en') {
-  const alerts = useAlerts();
-  const portfolio = usePortfolio();
-  const rulesKey = JSON.stringify(alerts.rules.map(r => [r.id, r.kind, r.symbol, r.market, r.threshold, r.enabled, r.rearm ?? 0, r.firedKeys.length]));
-  const pfKey = portfolio ? `${portfolio.cash}|${Object.values(portfolio.holdings).map(h => `${h.symbol}:${h.qty}`).join(',')}|${portfolio.snapshots.length}` : '';
-  const first = useRef(true);
-
-  useEffect(() => {
-    if (!getDeviceToken()) return;
-    const t = window.setTimeout(() => syncNow(lang), first.current ? 3000 : 1500);
-    first.current = false;
-    return () => window.clearTimeout(t);
-  }, [rulesKey, pfKey, lang]);
-
   useEffect(() => {
     const tick = () => getDeviceToken() && fetchStatus();
     const first = window.setTimeout(tick, 5000);
@@ -127,7 +97,7 @@ export function useTelegramSync(lang: 'he' | 'en') {
       window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [lang]);
 }
 
 /** Status for the alerts panel, polled fast while a link is waiting for Start. */

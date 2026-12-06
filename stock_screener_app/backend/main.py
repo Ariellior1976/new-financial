@@ -1,4 +1,7 @@
-from fastapi import FastAPI, BackgroundTasks, Header, HTTPException, Body
+from fastapi import FastAPI, BackgroundTasks, Header, HTTPException, Body, Request
+from fastapi.responses import JSONResponse
+import json as _json
+import backend.account_state as account_state
 from fastapi.middleware.cors import CORSMiddleware
 import sqlite3
 from pydantic import BaseModel
@@ -117,6 +120,49 @@ def telegram_sync(payload: dict = Body(...), authorization: str | None = Header(
     if not ok:
         raise HTTPException(status_code=404, detail="unknown device")
     return {"ok": True}
+
+# Shared state of an account (every device linked to the same Telegram chat): alert rules and the
+# virtual portfolio. The account comes from the device token on the server, never from the request.
+# Errors are generic and never echo the token or the body.
+
+@app.get("/api/account/state")
+def account_get(authorization: str | None = Header(default=None), x_telegram_restore: str | None = Header(default=None)):
+    if not tg.configured():
+        raise HTTPException(status_code=404, detail="not available")
+    try:
+        return tg.get_state(_device_token(authorization), x_telegram_restore)
+    except PermissionError:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    except tg.NotLinked:
+        raise HTTPException(status_code=403, detail="device not linked")
+
+@app.put("/api/account/state")
+async def account_put(request: Request, authorization: str | None = Header(default=None),
+                      x_telegram_restore: str | None = Header(default=None)):
+    if not tg.configured():
+        raise HTTPException(status_code=404, detail="not available")
+    token = _device_token(authorization)
+    size = request.headers.get("content-length")
+    if size is not None and (not size.isdigit() or int(size) > account_state.MAX_BODY_BYTES):
+        raise HTTPException(status_code=413, detail="too large")
+    raw = await request.body()
+    if len(raw) > account_state.MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="too large")
+    try:
+        body = _json.loads(raw)
+        if not isinstance(body, dict) or set(body) - {"base_version", "state", "lang"}:
+            raise account_state.Invalid("body")
+        return tg.put_state(token, body.get("base_version"), body.get("state"), body.get("lang", "he"), x_telegram_restore)
+    except (ValueError, account_state.Invalid):
+        raise HTTPException(status_code=400, detail="invalid request")
+    except PermissionError:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    except tg.NotLinked:
+        raise HTTPException(status_code=403, detail="device not linked")
+    except tg.RateLimited:
+        raise HTTPException(status_code=429, detail="too many requests", headers={"Retry-After": "60"})
+    except tg.Conflict as c:
+        return JSONResponse(status_code=409, content={"detail": "version conflict", "current": c.current})
 
 @app.post("/api/telegram/test")
 def telegram_test(authorization: str | None = Header(default=None)):
