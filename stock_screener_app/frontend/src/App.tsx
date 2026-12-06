@@ -1,47 +1,45 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, PieChart, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceDot, CartesianGrid } from 'recharts';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet, GraduationCap, Bell } from 'lucide-react';
 import './index.css';
-
-interface ScreenerResult {
-  Ticker: string;
-  Name: string;
-  ROIC_5Yr: string;
-  FCF_Growth: string;
-  EPS_Growth_Qtr: number;
-  ROE: number;
-  RPS: number;
-  Alert: string;
-  AI_Summary: string;
-  Simple_Explanation?: string;
-}
-
-interface InvestmentThesis {
-  Ticker: string;
-  Name: string;
-  Sector: string;
-  WhyTracked: string;
-  WhereIsEdge: string;
-  TimingValuation: string;
-}
-
-interface TA100Recommendation {
-  Ticker: string;
-  Name: string;
-  Recommendation: string;
-  Reason: string;
-}
+import Onboarding from './onboarding/Onboarding';
+import GlossaryProvider from './glossary/GlossaryProvider';
+import { useGlossary } from './glossary/context';
+import Term from './glossary/Term';
+import AutoTerms from './glossary/AutoTerms';
+import { loadProfile, profileText, SKIP_KEY, type StoredProfile } from './onboarding/questions';
+import DataStamp from './data/DataStamp';
+import './data/data.css';
+import PriceChartModal from './data/PriceChartModal';
+import SecurityCard from './data/SecurityCard';
+import SecuritySearch from './data/SecuritySearch';
+import { useEscapeClose } from './data/useEscapeClose';
+import PortfolioView from './portfolio/PortfolioView';
+import TradeDialog, { type TradeRequest } from './portfolio/TradeDialog';
+import './portfolio/portfolio.css';
+import LearningPath from './learn/LearningPath';
+import { lessons, type TryAction } from './learn/lessons';
+import { doneCount, isDone, useProgress } from './learn/progress';
+import './learn/learn.css';
+import AlertsPanel, { type AlertPrefill } from './alerts/AlertsPanel';
+import AlertToast from './alerts/AlertToast';
+import { useAlerts } from './alerts/store';
+import { useAlertChecker } from './alerts/useAlertChecker';
+import { useTelegramSync } from './alerts/telegram';
+import './alerts/alerts.css';
+import { fmtNum, fmtPct, fmtPrice, noData, tone, trendLabels, vixLabels } from './data/format';
+import { hasItems, isObj, type CompanyProfile, type MarketOverview, type ScreenerResponse, type ScreenerItem, type WatchlistResponse } from './data/types';
 
 interface SectorStock {
   symbol: string;
   name: string;
   change: string;
+  as_of?: string;
 }
 
 interface DeepDiveSector {
   sector: string;
-  analysis: string;
+  analysis: string | null;
   stocks: SectorStock[];
 }
 
@@ -60,31 +58,25 @@ interface ChatMessage {
   content: string;
 }
 
-interface ChartDataPoint {
-  date: string;
-  price: number;
-  event?: string;
-}
-
 const translations = {
   he: {
     title: "חמ״ל אלפא",
     tracking: "עוקב אחרי",
-    targets: "מטרות מוסדיות",
-    analyzing: "מנתח נתוני זמן אמת...",
-    noBreakouts: "לא נמצאו חריגות היום.",
-    marketWeak: "המתן להזדמנויות ברורות.",
+    targets: "מניות",
+    analyzing: "טוען נתונים...",
+    noBreakouts: "לא הצלחנו לקבל נתונים מ-Yahoo Finance כרגע.",
+    marketWeak: "אפשר לנסות שוב בעוד כמה דקות. אנחנו לא מציגים מספרים שלא הגיעו ממקור אמיתי.",
     epsGrowth: "צמיחת רווח (Q)",
     roe: "ROE",
     rps: "RPS",
     aiSummary: "ניתוח AI",
     langToggle: "EN",
-    askAi: "פקודה ל-AI...",
-    chatTitle: "טרמינל AI",
+    askAi: "שאלה, מושג או סימול מניה...",
+    chatTitle: "עוזר AI",
     overview: "מבט שוק",
     sentiment: "סנטימנט סוחרים",
-    sectors: "סקטורים מובילים",
-    ta100: "מעקב מדד תל אביב 100",
+    sectors: "סקטורים בארה״ב היום",
+    ta100: "מניות מתל אביב במעקב",
     viewChart: "היסטוריית מניה",
     close: "סגור",
     price: "מחיר",
@@ -96,21 +88,21 @@ const translations = {
   en: {
     title: "ALPHA TERMINAL",
     tracking: "Tracking",
-    targets: "institutional targets",
-    analyzing: "Analyzing Real-Time Data...",
-    noBreakouts: "No anomalies detected.",
-    marketWeak: "Wait for clear setups.",
+    targets: "stocks",
+    analyzing: "Loading data...",
+    noBreakouts: "Could not get data from Yahoo Finance right now.",
+    marketWeak: "Try again in a few minutes. We do not show numbers that did not come from a real source.",
     epsGrowth: "EPS (Qtr)",
     roe: "ROE",
     rps: "RPS",
     aiSummary: "AI Analysis",
     langToggle: "HE",
-    askAi: "Command AI...",
-    chatTitle: "AI Terminal",
+    askAi: "A question, a term or a ticker...",
+    chatTitle: "AI helper",
     overview: "Market Overview",
     sentiment: "Trader Sentiment",
-    sectors: "Leading Sectors",
-    ta100: "TA-100 Recommendations",
+    sectors: "US sectors today",
+    ta100: "Tel Aviv watchlist",
     viewChart: "Stock History",
     close: "Close",
     price: "Price",
@@ -120,17 +112,6 @@ const translations = {
     archive: "Edition Archive (48 Hours)"
   }
 };
-
-const tickerItems = [
-  { sym: "SPY", val: "+1.2%", up: true },
-  { sym: "QQQ", val: "+1.8%", up: true },
-  { sym: "IWM", val: "-0.4%", up: false },
-  { sym: "VIX", val: "-5.2%", up: false },
-  { sym: "AAPL", val: "+0.5%", up: true },
-  { sym: "TSLA", val: "+3.1%", up: true },
-  { sym: "BTC", val: "+4.5%", up: true },
-  { sym: "META", val: "-1.1%", up: false }
-];
 
 const BackgroundSlideshow = () => {
   const [currentBg, setCurrentBg] = useState(0);
@@ -157,35 +138,19 @@ const BackgroundSlideshow = () => {
   );
 };
 
-// Custom Tooltip for Recharts
-const CustomTooltip = ({ active, payload, label, t }: any) => {
-  if (active && payload && payload.length) {
-    const data = payload[0].payload;
-    return (
-      <div className="chart-tooltip">
-        <p className="label">{label}</p>
-        <p className="price">{t.price}: ${data.price.toFixed(2)}</p>
-        {data.event && (
-          <div className="event-marker">
-            <strong>{t.event}:</strong> {data.event}
-          </div>
-        )}
-      </div>
-    );
-  }
-  return null;
-};
-
-function App() {
-  const [results, setResults] = useState<ScreenerResult[]>([]);
-  const [ta100Results, setTa100Results] = useState<TA100Recommendation[]>([]);
+function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispatch<React.SetStateAction<'he' | 'en'>> }) {
+  const glossary = useGlossary();
+  const [screener, setScreener] = useState<ScreenerResponse | null>(null);
+  const [overview, setOverview] = useState<MarketOverview | null>(null);
+  const [watchlist, setWatchlist] = useState<WatchlistResponse | null>(null);
+  const [sectorsLoaded, setSectorsLoaded] = useState(false);
+  const results = screener?.items ?? [];
   const [deepDiveSectors, setDeepDiveSectors] = useState<DeepDiveSector[]>([]);
   const [podcasts, setPodcasts] = useState<PodcastEdition[]>([]);
   const [activePodcast, setActivePodcast] = useState<PodcastEdition | null>(null);
   const [countdown, setCountdown] = useState("");
   const [loading, setLoading] = useState(true);
   const [universeCount, setUniverseCount] = useState(0);
-  const [lang, setLang] = useState<'he' | 'en'>('he');
 
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -193,14 +158,32 @@ function App() {
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Modal State
-  const [chartModalOpen, setChartModalOpen] = useState(false);
-  const [selectedTicker, setSelectedTicker] = useState('');
-  const [chartData, setChartData] = useState<ChartDataPoint[]>([]);
-  const [chartLoading, setChartLoading] = useState(false);
+  // Price history modal
+  const [chartTicker, setChartTicker] = useState<string | null>(null);
 
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [selectedStock, setSelectedStock] = useState<ScreenerResult | null>(null);
+
+  // Investor onboarding questionnaire: shown on first visit, reopenable from the top bar
+  const [investorProfile, setInvestorProfile] = useState<StoredProfile | null>(() => loadProfile());
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(
+    () => !loadProfile() && !localStorage.getItem(SKIP_KEY)
+  );
+  // Security card (stock or fund page)
+  const [cardTicker, setCardTicker] = useState<string | null>(null);
+  // Virtual portfolio and its trade dialog
+  const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const [tradeReq, setTradeReq] = useState<TradeRequest | null>(null);
+  // Alerts: checked every few minutes while the page is open
+  const [alertsOpen, setAlertsOpen] = useState<false | { prefill: AlertPrefill | null }>(false);
+  const alertsState = useAlerts();
+  const unreadAlerts = alertsState.inbox.filter(f => !f.read).length;
+  const alertChecker = useAlertChecker(lang);
+  useTelegramSync(lang);
+  // Learning path
+  const [learnOpen, setLearnOpen] = useState<false | { lesson: string | null }>(false);
+  const learning = useProgress();
+  const learnDone = doneCount(learning);
+  const learnNext = lessons.find(l => !isDone(learning, l.id));
 
   // Audio Player State
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -310,36 +293,42 @@ function App() {
         ? "סיכון ריכוזיות לקוחות גבוה (תלות במספר קטן של אינטגרטורים), תחרות גוברת מצד רכיבי הרכבה זולים מסין, ורגולציה מחמירה על ייצוא טכנולוגיות כטב\"מים." 
         : "Significant customer concentration risk (dependency on key defense aggregators), rising cheap component competition from Chinese manufacturers, and tight regulatory export controls."
     };
-    return bearCases[ticker] || (lang === 'he' ? "לא הוגדרו סיכונים ספציפיים עבור מנייה זו." : "No specific risks defined for this asset.");
+    return bearCases[ticker] ?? null;
   };
 
   const t = translations[lang];
 
   useEffect(() => {
+    // Each request is independent: one failing endpoint must not blank the whole screen,
+    // and a non-JSON answer (e.g. the dev server's index.html) is treated as "no data".
     const fetchData = async () => {
-      try {
-        const universeRes = await axios.get('/api/universe');
-        setUniverseCount(universeRes.data.count);
-        
-        const res = await axios.get('/api/screener-results');
-        setResults(res.data);
+      const [uni, scr, ov, ta, sec, pod] = await Promise.allSettled([
+        axios.get('/api/universe'),
+        axios.get('/api/screener-results'),
+        axios.get('/api/market-overview'),
+        axios.get('/api/ta100'),
+        axios.get('/api/sectors/deep-dive'),
+        axios.get('/api/podcasts'),
+      ]);
+      const data = (r: PromiseSettledResult<{ data: unknown }>) => (r.status === 'fulfilled' ? r.value.data : null);
 
-        const ta100Res = await axios.get('/api/ta100');
-        setTa100Results(ta100Res.data);
-        
-        const sectorsRes = await axios.get('/api/sectors/deep-dive');
-        setDeepDiveSectors(sectorsRes.data);
-        
-        const podcastsRes = await axios.get('/api/podcasts');
-        setPodcasts(podcastsRes.data);
-        if (podcastsRes.data.length > 0) {
-          setActivePodcast(podcastsRes.data[0]);
-        }
-      } catch (error) {
-        console.error("Error fetching data:", error);
-      } finally {
-        setLoading(false);
+      const u = data(uni);
+      if (isObj(u) && typeof u.count === 'number') setUniverseCount(u.count);
+      const sr = data(scr);
+      if (hasItems<ScreenerItem>(sr)) setScreener(sr as ScreenerResponse);
+      const o = data(ov);
+      if (hasItems(o) && isObj(o) && Array.isArray(o.sectors)) setOverview(o as unknown as MarketOverview);
+      const w = data(ta);
+      if (hasItems(w)) setWatchlist(w as WatchlistResponse);
+      const sd = data(sec);
+      if (Array.isArray(sd)) setDeepDiveSectors(sd as DeepDiveSector[]);
+      setSectorsLoaded(true);
+      const pd = data(pod);
+      if (Array.isArray(pd)) {
+        setPodcasts(pd as PodcastEdition[]);
+        if (pd.length > 0) setActivePodcast(pd[0] as PodcastEdition);
       }
+      setLoading(false);
     };
     fetchData();
 
@@ -368,8 +357,8 @@ function App() {
   useEffect(() => {
     if (isChatOpen && chatMessages.length === 0) {
       const initialMsg = lang === 'he'
-        ? "┌────────────────────────────────────────────────────────┐\n**[ALPHA ANALYST TERMINAL]**\nאנא הזן סימול מניה (Ticker) לניתוח (למשל: NVDA, PLTR, או מניה ישראלית כמו ESLT.TA):\n└────────────────────────────────────────────────────────┘"
-        : "┌────────────────────────────────────────────────────────┐\n**[ALPHA ANALYST TERMINAL]**\nPlease enter a stock Ticker to analyze (e.g., NVDA, PLTR, or Israeli stock like ESLT.TA):\n└────────────────────────────────────────────────────────┘";
+        ? "אפשר לכתוב סימול מניה (למשל NVDA או ESLT.TA), מושג שלא ברור, או כל שאלה על השקעות.\nאני מסביר במילים פשוטות, ולא ממליץ מה לקנות או למכור."
+        : "Type a stock ticker (e.g. NVDA or ESLT.TA), a term you do not understand, or any investing question.\nI explain in plain words; I do not recommend what to buy or sell.";
       setChatMessages([{ id: 'init', role: 'ai', content: initialMsg }]);
     }
   }, [isChatOpen, lang, chatMessages.length]);
@@ -414,37 +403,46 @@ function App() {
     }
   };
 
-  const [selectedThesis, setSelectedThesis] = useState<InvestmentThesis | null>(null);
-  const [thesisModalOpen, setThesisModalOpen] = useState(false);
-  const [thesisLoading, setThesisLoading] = useState(false);
+  const [selectedProfile, setSelectedProfile] = useState<CompanyProfile | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const profileOverlayRef = useRef<HTMLDivElement>(null);
+  const closeProfile = useCallback(() => setProfileModalOpen(false), []);
+  useEscapeClose(profileOverlayRef, closeProfile, profileModalOpen);
 
-  const openChartModal = async (ticker: string) => {
-    setSelectedTicker(ticker);
-    setChartModalOpen(true);
-    setChartLoading(true);
-    try {
-      const res = await axios.get(`/api/chart/${ticker}`);
-      setChartData(res.data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setChartLoading(false);
+  const openChartModal = (ticker: string) => setChartTicker(ticker);
+  const closeCard = useCallback(() => setCardTicker(null), []);
+  const closePortfolio = useCallback(() => setPortfolioOpen(false), []);
+  const closeTrade = useCallback(() => setTradeReq(null), []);
+  const closeLearn = useCallback(() => setLearnOpen(false), []);
+  const closeAlerts = useCallback(() => setAlertsOpen(false), []);
+  const onLearnTry = (a: TryAction) => {
+    if (a.kind === 'card') setCardTicker(a.symbol);
+    else if (a.kind === 'portfolio') setPortfolioOpen(true);
+    else if (a.kind === 'glossary') glossary.openPanel(a.termId);
+    else {
+      // The questionnaire is a full-screen flow of its own.
+      setLearnOpen(false);
+      setOnboardingOpen(true);
     }
   };
 
-  const openThesisModal = async (ticker: string) => {
-    setSelectedThesis(null);
-    setThesisModalOpen(true);
-    setThesisLoading(true);
+  const openProfileModal = async (ticker: string) => {
+    setSelectedProfile(null);
+    setProfileModalOpen(true);
+    setProfileLoading(true);
     try {
-      const res = await axios.get(`/api/thesis/${ticker}`);
-      setSelectedThesis(res.data);
-    } catch (err) {
-      console.error("Error fetching thesis:", err);
+      const res = await axios.get(`/api/thesis/${encodeURIComponent(ticker)}`);
+      setSelectedProfile(isObj(res.data) ? (res.data as unknown as CompanyProfile) : { Ticker: ticker, unavailable: true });
+    } catch {
+      setSelectedProfile({ Ticker: ticker, unavailable: true });
     } finally {
-      setThesisLoading(false);
+      setProfileLoading(false);
     }
   };
+
+  const overviewItems = overview?.items ?? [];
+  const termFor: Record<string, string> = { sp500: 'sp500', nasdaq: 'nasdaq', ta35: 'tase-indices', ta125: 'tase-indices', vix: 'vix' };
 
   return (
     <div className={`app-container ${lang === 'he' ? 'rtl' : 'ltr'}`} dir={lang === 'he' ? 'rtl' : 'ltr'}>
@@ -458,19 +456,59 @@ function App() {
         <button className="lang-btn-modern" onClick={toggleLang}>
           <Globe size={16} /> <span>{t.langToggle}</span>
         </button>
+        <button className="glossary-btn-modern" onClick={() => glossary.openPanel()} aria-label={lang === 'he' ? 'מילון מושגים' : 'Glossary'}>
+          <BookOpen size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'מילון מושגים' : 'Glossary'}</span>
+        </button>
+        <button className="alerts-btn-modern" onClick={() => setAlertsOpen({ prefill: null })}
+          aria-label={lang === 'he' ? `התראות${unreadAlerts ? `, ${unreadAlerts} חדשות` : ''}` : `Alerts${unreadAlerts ? `, ${unreadAlerts} new` : ''}`}>
+          <Bell size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'התראות' : 'Alerts'}</span>
+          {unreadAlerts > 0 && <span className="alerts-badge" aria-hidden="true">{unreadAlerts}</span>}
+        </button>
+        <button className="learn-btn-modern" onClick={() => setLearnOpen({ lesson: null })} aria-label={lang === 'he' ? 'מסלול למידה' : 'Learning path'}>
+          <GraduationCap size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'מסלול למידה' : 'Learning path'}</span>
+        </button>
+        <button className="portfolio-btn-modern" onClick={() => setPortfolioOpen(true)} aria-label={lang === 'he' ? 'התיק הווירטואלי' : 'Virtual portfolio'}>
+          <Wallet size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'התיק הווירטואלי' : 'Virtual portfolio'}</span>
+        </button>
+        <button className="profile-btn-modern" onClick={() => setOnboardingOpen(true)}>
+          <UserRound size={16} />
+          <span className="top-btn-label">
+            {investorProfile
+              ? `${lang === 'he' ? 'הפרופיל שלי' : 'My profile'}: ${profileText[investorProfile.profile].name[lang]}`
+              : lang === 'he' ? 'שאלון היכרות' : 'Get started'}
+          </span>
+        </button>
       </div>
 
-      {/* Top Ticker Tape */}
-      <div className="ticker-tape-container">
-        <div className="ticker-content">
-          {[...tickerItems, ...tickerItems, ...tickerItems].map((item, idx) => (
-            <div key={idx} className={`ticker-item ${item.up ? 'up' : 'down'}`}>
-              <span>{item.sym}</span>
-              <span>{item.val}</span>
-            </div>
-          ))}
+      {onboardingOpen && (
+        <Onboarding
+          lang={lang}
+          onToggleLang={toggleLang}
+          existing={investorProfile}
+          onDone={profile => {
+            if (profile) setInvestorProfile(profile);
+            setOnboardingOpen(false);
+          }}
+        />
+      )}
+
+      {/* Top Ticker Tape: real index data only; hidden when there is none */}
+      {overviewItems.length > 0 && (
+        <div className="ticker-tape-container" aria-hidden="true">
+          <div className="ticker-content">
+            {[...overviewItems, ...overviewItems, ...overviewItems].map((item, idx) => (
+              <div key={idx} className={`ticker-item ${tone(item.change_pct)}`}>
+                <span>{item[lang]}</span>
+                <span>{fmtPct(item.change_pct, lang, 2)}</span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="dashboard-grid">
         
@@ -483,40 +521,69 @@ function App() {
 
           <h3 className="sidebar-title"><ActivityIcon size={16} style={{display:'inline', marginRight:'8px'}}/> {t.overview}</h3>
           <div className="sidebar-list">
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">S&P 500 Trend</span>
-              <span className="sidebar-item-value up">Bullish</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Market Volatility</span>
-              <span className="sidebar-item-value down">Low</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Adv/Dec Ratio</span>
-              <span className="sidebar-item-value up">2.4</span>
-            </div>
-          </div>
-
-          <h3 className="sidebar-title" style={{marginTop: '2rem'}}><TrendingUp size={16} style={{display:'inline', marginRight:'8px'}}/> {t.ta100}</h3>
-          <div className="sidebar-list" style={{flex: 1, overflowY: 'auto'}}>
-            {ta100Results.map(stock => (
-              <div key={stock.Ticker} style={{ background: 'rgba(255,255,255,0.05)', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--panel-border)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                  <strong style={{ color: '#fff' }}>{stock.Ticker}</strong>
-                  <span className={stock.Recommendation.includes('קנייה') || stock.Recommendation.includes('Buy') ? 'success' : ''} style={{ fontSize: '0.8rem', padding: '0.2rem 0.5rem', background: 'rgba(16, 185, 129, 0.2)', borderRadius: '4px', color: 'var(--success)' }}>
-                    {stock.Recommendation}
+            {overviewItems.length === 0 && !loading && (
+              <div className="empty-note small"><CloudOff size={14} /> {lang === 'he' ? 'נתוני השוק לא זמינים כרגע' : 'Market data unavailable right now'}</div>
+            )}
+            {overviewItems.map(item => (
+              <div key={item.id} className="sidebar-item">
+                <span className="sidebar-item-label">
+                  {termFor[item.id] ? <Term id={termFor[item.id]}>{item[lang]}</Term> : item[lang]}
+                </span>
+                <span className="sidebar-item-value-stack">
+                  <span className="sidebar-item-num">
+                    {item.kind === 'fx' ? fmtNum(item.last, lang, 3) : fmtNum(item.last, lang, item.kind === 'vix' ? 1 : 0)}
                   </span>
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{stock.Name}</div>
-                <div style={{ fontSize: '0.85rem', marginTop: '0.5rem', lineHeight: '1.4' }}>{stock.Reason}</div>
+                  {item.kind === 'vix' && item.level ? (
+                    <span className={`sidebar-item-value vix-${item.level}`}>{vixLabels[item.level][lang]}</span>
+                  ) : (
+                    <span className={`sidebar-item-value ${tone(item.change_pct)}`}>{fmtPct(item.change_pct, lang, 2)}</span>
+                  )}
+                </span>
               </div>
             ))}
           </div>
+          <DataStamp lang={lang} source={overview?.source} fetchedAt={overview?.fetched_at} asOf={overviewItems[0]?.as_of} />
+
+          <h3 className="sidebar-title" style={{marginTop: '2rem'}}><TrendingUp size={16} style={{display:'inline', marginRight:'8px'}}/> <AutoTerms text={t.ta100} /></h3>
+          <div className="sidebar-list" style={{flex: 1, overflowY: 'auto'}}>
+            {watchlist && watchlist.items.length === 0 && (
+              <div className="empty-note small"><CloudOff size={14} /> {lang === 'he' ? 'אין נתונים כרגע' : 'No data right now'}</div>
+            )}
+            {watchlist?.items.map(stock => (
+              <button key={stock.Ticker} type="button" className="watch-item" onClick={() => setCardTicker(stock.Ticker)}>
+                <div className="watch-item-row">
+                  <strong>{stock.Name}</strong>
+                  <span className={`watch-change ${tone(stock.Change_1M)}`}>{fmtPct(stock.Change_1M, lang)}</span>
+                </div>
+                <div className="watch-item-row muted">
+                  <span>{stock.Ticker}</span>
+                  <span>{fmtPrice(stock.Price, stock.Currency, lang)}</span>
+                </div>
+                <div className="watch-item-note">{lang === 'he' ? 'שינוי בחודש האחרון' : 'Change over the last month'}</div>
+              </button>
+            ))}
+          </div>
+          <DataStamp lang={lang} source={watchlist?.source} fetchedAt={watchlist?.fetched_at} asOf={watchlist?.items[0]?.As_Of} />
         </div>
 
         {/* Main Center Feed */}
         <div className="glass-panel main-feed">
-          
+          {learnNext && (
+            <button type="button" className="learn-banner" onClick={() => setLearnOpen({ lesson: learnDone > 0 ? learnNext.id : null })}>
+              <GraduationCap size={22} aria-hidden="true" />
+              <span className="learn-banner-text">
+                <strong>
+                  {learnDone === 0
+                    ? lang === 'he' ? `חדשים בהשקעות? מסלול למידה של ${lessons.length} שיעורים קצרים` : `New to investing? A path of ${lessons.length} short lessons`
+                    : lang === 'he' ? `להמשיך ללמוד: ${learnNext.title.he}` : `Continue: ${learnNext.title.en}`}
+                </strong>
+                <small>{lang === 'he' ? `${learnDone} מתוך ${lessons.length} הושלמו` : `${learnDone} of ${lessons.length} done`}</small>
+              </span>
+              <span className="learn-progress-bar" aria-hidden="true"><span style={{ width: `${(learnDone / lessons.length) * 100}%` }} /></span>
+            </button>
+          )}
+          <SecuritySearch lang={lang} onSelect={setCardTicker} />
+
           {/* Collapsible Transcript & Podcast Card */}
           {podcasts.length > 0 && (
             <div className="podcast-transcript-card">
@@ -543,7 +610,7 @@ function App() {
                     <span className="arrow-down">▾</span>
                   </summary>
                   <div className="podcast-script-text">
-                    {activePodcast?.script || podcasts[0].script}
+                    <AutoTerms text={activePodcast?.script || podcasts[0].script} />
                   </div>
                 </details>
 
@@ -578,61 +645,76 @@ function App() {
           ) : (
             <>
               {results.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '4rem' }}>
+                <div className="empty-state">
+                  <CloudOff size={36} aria-hidden="true" />
                   <h3>{t.noBreakouts}</h3>
                   <p>{t.marketWeak}</p>
                 </div>
               ) : (
                 results.map((stock) => (
-                  <div 
-                    key={stock.Ticker} 
+                  <div
+                    key={stock.Ticker}
                     className="stock-card clickable-card"
-                    onClick={() => setSelectedStock(stock)}
+                    onClick={() => setCardTicker(stock.Ticker)}
                   >
                     <div className="stock-card-header">
-                      <h2 className="stock-card-ticker">{stock.Ticker}</h2>
+                      <div className="stock-card-title">
+                        <h2 className="stock-card-ticker">{stock.Ticker}</h2>
+                        <span className="stock-card-name">{stock.Name} · {fmtPrice(stock.Price, stock.Currency, lang)}</span>
+                      </div>
                       <div style={{display:'flex', gap:'1rem', alignItems:'center'}}>
                         <button className="chart-btn" onClick={(e) => { e.stopPropagation(); openChartModal(stock.Ticker); }}>
                           <LineChartIcon size={16} /> {t.viewChart}
                         </button>
-                        <div className="alert-badge">{stock.Alert}</div>
+                        <div className={`alert-badge trend-${stock.Trend_Code}`}>{trendLabels[stock.Trend_Code]?.[lang] ?? stock.Alert}</div>
                       </div>
                     </div>
-                    
+
                     <div className="metrics-grid">
                       <div className="metric-box">
-                        <span className="metric-label">{t.epsGrowth}</span>
-                        <span className="metric-value success">+{Math.round(stock.EPS_Growth_Qtr * 100)}%</span>
+                        <span className="metric-label"><Term id="rps">{lang === 'he' ? 'מול המדד (6 ח׳)' : 'vs. index (6 mo)'}</Term></span>
+                        <span className={`metric-value ${tone(stock.Relative_6M)}`}>{fmtPct(stock.Relative_6M, lang)}</span>
                       </div>
                       <div className="metric-box">
-                        <span className="metric-label">{t.roe}</span>
-                        <span className="metric-value">{(stock.ROE * 100).toFixed(1)}%</span>
+                        <span className="metric-label"><Term id="eps-growth">{t.epsGrowth}</Term></span>
+                        <span className={`metric-value ${tone(stock.EPS_Growth_Qtr)}`}>{fmtPct(stock.EPS_Growth_Qtr, lang, 0)}</span>
                       </div>
                       <div className="metric-box">
-                        <span className="metric-label">{t.rps}</span>
-                        <span className="metric-value">{stock.RPS}</span>
+                        <span className="metric-label"><Term id="roe">{t.roe}</Term></span>
+                        <span className="metric-value">{stock.ROE === null ? noData(lang) : `${stock.ROE.toFixed(1)}%`}</span>
                       </div>
                     </div>
-                    
+
                     <div className="ai-summaries-container">
-                      <div className="ai-summary pro">
-                        <h4><TrendingUp size={16} style={{display:'inline'}}/> {t.aiSummary} (Pro)</h4>
-                        <p>{stock.AI_Summary}</p>
-                      </div>
-                      {stock.Simple_Explanation ? (
-                        <div className="ai-summary simple" style={{ padding: '1rem', marginTop: '1rem', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid #10b981' }}>
-                          <h4 style={{ color: '#10b981', margin: '0 0 0.5rem 0' }}><Zap size={16} style={{display:'inline'}}/> TL;DR (Beginner)</h4>
-                          <p style={{ color: '#e2e8f0', fontSize: '0.9rem', margin: 0 }}>{stock.Simple_Explanation}</p>
+                      {stock.Simple_Explanation && (
+                        <div className="ai-summary simple">
+                          <h4><Zap size={16} style={{display:'inline'}}/> {lang === 'he' ? 'בשפה פשוטה' : 'In plain words'}</h4>
+                          <p><AutoTerms text={stock.Simple_Explanation} /></p>
                         </div>
-                      ) : null}
+                      )}
+                      {stock.AI_Summary && (
+                        <div className="ai-summary pro">
+                          <h4><TrendingUp size={16} style={{display:'inline'}}/> {t.aiSummary}</h4>
+                          <p><AutoTerms text={stock.AI_Summary} /></p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="card-click-prompt">
-                      <span>{lang === 'he' ? 'לחץ לניתוח ROIC, תזרים חופשי וסיכונים ➔' : 'Click for ROIC, FCF, & Risk deep dive ➔'}</span>
+                      <span>{lang === 'he' ? 'לחצו לכרטיס המלא: ביצוע מול המדד, תנודתיות, מכפיל, חוב ודיבידנד ➔' : 'Open the full card: vs. index, volatility, P/E, debt and dividend ➔'}</span>
                       <Info size={12} />
                     </div>
                   </div>
                 ))
+              )}
+              {results.length > 0 && (
+                <DataStamp
+                  lang={lang}
+                  source={screener?.source}
+                  fetchedAt={screener?.fetched_at}
+                  asOf={results[0]?.As_Of}
+                  note={screener?.ai_available ? (lang === 'he' ? 'הטקסטים נכתבו על ידי AI על סמך המספרים בכרטיס' : 'Texts written by AI from the numbers on the card') : undefined}
+                />
               )}
             </>
           )}
@@ -640,46 +722,31 @@ function App() {
 
         {/* Right Sidebar (Analytics) */}
         <div className="glass-panel sidebar">
-          <h3 className="sidebar-title"><PieChart size={16} style={{display:'inline', marginRight:'8px'}}/> {t.sentiment}</h3>
-          <div className="sidebar-list" style={{marginBottom: '2rem'}}>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Retail Traders</span>
-              <span className="sidebar-item-value down">Fear (34%)</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Institutions</span>
-              <span className="sidebar-item-value up">Greed (78%)</span>
-            </div>
-          </div>
-
-          <h3 className="sidebar-title"><BarChart2 size={16} style={{display:'inline', marginRight:'8px'}}/> {t.sectors}</h3>
+          <h3 className="sidebar-title"><BarChart2 size={16} style={{display:'inline', marginRight:'8px'}}/> <AutoTerms text={t.sectors} /></h3>
           <div className="sidebar-list">
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Technology</span>
-              <span className="sidebar-item-value up">+2.4%</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Healthcare</span>
-              <span className="sidebar-item-value up">+0.8%</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Defense (ביטחון)</span>
-              <span className="sidebar-item-value up">+1.5%</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Energy</span>
-              <span className="sidebar-item-value down">-1.2%</span>
-            </div>
-            <div className="sidebar-item">
-              <span className="sidebar-item-label">Financials</span>
-              <span className="sidebar-item-value up">+0.3%</span>
-            </div>
+            {(overview?.sectors ?? []).length === 0 && !loading && (
+              <div className="empty-note small"><CloudOff size={14} /> {lang === 'he' ? 'אין נתונים כרגע' : 'No data right now'}</div>
+            )}
+            {overview?.sectors.map(sec => (
+              <div key={sec.symbol} className="sidebar-item">
+                <span className="sidebar-item-label">{sec[lang]}</span>
+                <span className={`sidebar-item-value ${tone(sec.change_pct)}`}>{fmtPct(sec.change_pct, lang, 2)}</span>
+              </div>
+            ))}
           </div>
+          <DataStamp
+            lang={lang}
+            source={overview?.source}
+            asOf={overview?.sectors[0]?.as_of}
+            note={lang === 'he' ? 'לפי קרנות סל סקטוריאליות (XLK, XLV, ITA, XLE, XLF)' : 'Based on sector ETFs (XLK, XLV, ITA, XLE, XLF)'}
+          />
 
-          <h3 className="sidebar-title" style={{marginTop: '2rem'}}><BarChart2 size={16} style={{display:'inline', marginRight:'8px'}}/> מעקב סקטורים עמוק</h3>
+          <h3 className="sidebar-title" style={{marginTop: '2rem'}}><BarChart2 size={16} style={{display:'inline', marginRight:'8px'}}/> {lang === 'he' ? 'סקטורים לעומק' : 'Sector deep dive'}</h3>
           <div className="sidebar-list">
             {deepDiveSectors.length === 0 ? (
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>מנתח נתונים...</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                {sectorsLoaded ? (lang === 'he' ? 'אין נתונים כרגע' : 'No data right now') : (lang === 'he' ? 'טוען...' : 'Loading...')}
+              </div>
             ) : (
               deepDiveSectors.map((s, i) => (
                 <details key={i} className="deep-dive-item">
@@ -688,17 +755,17 @@ function App() {
                     <span className="expand-icon">▾</span>
                   </summary>
                   <div className="deep-dive-content">
-                    <p style={{marginBottom: '0.8rem'}}>{s.analysis}</p>
+                    {s.analysis && <p style={{marginBottom: '0.8rem'}}><AutoTerms text={s.analysis} /></p>}
                     {s.stocks && s.stocks.length > 0 && (
                       <div className="deep-dive-stocks">
                         {s.stocks.map(st => (
                           <div 
                             key={st.symbol} 
                             className="deep-dive-stock-row clickable-row"
-                            onClick={() => openThesisModal(st.symbol)}
-                            title={lang === 'he' ? 'לחץ לצפייה בתזת השקעות' : 'Click to view investment thesis'}
+                            onClick={() => setCardTicker(st.symbol)}
+                            title={lang === 'he' ? 'לחצו לכרטיס המניה' : 'Open the stock card'}
                           >
-                            <span className="stock-sym">{st.symbol}</span>
+                            <span className="stock-sym">{st.symbol.replace('.TA', '')}</span>
                             <span className="stock-name">{st.name}</span>
                             <span className={`stock-change ${st.change.startsWith('-') ? 'down' : 'up'}`}>{st.change}</span>
                           </div>
@@ -735,7 +802,7 @@ function App() {
               )}
               {chatMessages.map(msg => (
                 <div key={msg.id} className={`chat-message ${msg.role}`}>
-                  <div className="message-content">{msg.content}</div>
+                  <div className="message-content">{msg.role === 'ai' ? <AutoTerms text={msg.content} /> : msg.content}</div>
                 </div>
               ))}
               {isTyping && (
@@ -755,155 +822,89 @@ function App() {
         )}
       </div>
 
-      {/* Historical Chart Modal */}
-      {chartModalOpen && (
-        <div className="modal-overlay" onClick={() => setChartModalOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{selectedTicker} {t.viewChart} (10 Years)</h2>
-              <button className="close-btn" onClick={() => setChartModalOpen(false)}><X size={24} /></button>
-            </div>
-            <div className="modal-body">
-              {chartLoading ? (
-                <div className="chart-loading"><Activity size={48} className="spinner" /></div>
-              ) : (
-                <ResponsiveContainer width="100%" height={400}>
-                  <LineChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--panel-border)" />
-                    <XAxis dataKey="date" stroke="var(--text-muted)" />
-                    <YAxis stroke="var(--text-muted)" />
-                    <Tooltip content={<CustomTooltip lang={lang} t={t} />} />
-                    <Line type="monotone" dataKey="price" stroke="var(--accent)" strokeWidth={3} dot={false} activeDot={{ r: 8 }} />
-                    {/* Render dots for events */}
-                    {chartData.map((entry, index) => {
-                      if (entry.event) {
-                        return (
-                          <ReferenceDot key={index} x={entry.date} y={entry.price} r={6} fill="#f59e0b" stroke="none" />
-                        );
-                      }
-                      return null;
-                    })}
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-        </div>
+      {/* Learning path (lowest, so cards and the portfolio opened from a lesson show on top) */}
+      {learnOpen && <LearningPath lang={lang} onClose={closeLearn} onTry={onLearnTry} initialLesson={learnOpen.lesson} />}
+
+      {/* Virtual portfolio (under the card, so a card opened from it shows on top) */}
+      {portfolioOpen && (
+        <PortfolioView lang={lang} onClose={closePortfolio} onOpenCard={setCardTicker} onTrade={setTradeReq} />
       )}
 
-      {/* Bottom Sheet Drawer for Selected Stock */}
-      {selectedStock && (
-        <div className="bottom-sheet-overlay" onClick={() => setSelectedStock(null)}>
-          <div className="bottom-sheet-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="bottom-sheet-header">
-              <div className="bottom-sheet-meta">
-                <h3 className="bottom-sheet-ticker">{selectedStock.Ticker}</h3>
-                <span className="bottom-sheet-name">{selectedStock.Name || selectedStock.Ticker}</span>
-              </div>
-              <button className="bottom-sheet-close-btn" onClick={() => setSelectedStock(null)}>
-                <X size={24} />
-              </button>
-            </div>
-            
-            <div className="bottom-sheet-body">
-              <div className="bottom-sheet-section">
-                <h4 className="section-title"><TrendingUp size={16} /> {lang === 'he' ? 'אנליזה טכנית ומומנטום (הספרינטר)' : 'Technical & Momentum Analysis'}</h4>
-                <div className="info-grid">
-                  <div className="info-card">
-                    <span className="info-label">{t.rps}</span>
-                    <span className="info-value">{selectedStock.RPS}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label">{lang === 'he' ? 'סטטוס פריצה' : 'Breakout Status'}</span>
-                    <span className="info-value text-accent">{selectedStock.Alert}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bottom-sheet-section">
-                <h4 className="section-title"><Zap size={16} /> {lang === 'he' ? 'ערך איכותי לטווח ארוך (המרתוניסט)' : 'Long-Term Moat & Quality'}</h4>
-                <div className="info-grid">
-                  <div className="info-card">
-                    <span className="info-label">ROIC (5 Years)</span>
-                    <span className="info-value text-success">{selectedStock.ROIC_5Yr || "N/A"}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label">FCF Growth</span>
-                    <span className="info-value text-success">{selectedStock.FCF_Growth || "N/A"}</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label">ROE</span>
-                    <span className="info-value">{(selectedStock.ROE * 100).toFixed(1)}%</span>
-                  </div>
-                  <div className="info-card">
-                    <span className="info-label">EPS Growth (Qtr)</span>
-                    <span className="info-value">+{Math.round(selectedStock.EPS_Growth_Qtr * 100)}%</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bottom-sheet-section bear-case-container">
-                <h4 className="section-title bear"><ActivityIcon size={16} /> {lang === 'he' ? 'תרחיש דובי וסיכוני מפתח (Bear Case)' : 'Bear Case & Downside Risks'}</h4>
-                <p className="bear-case-text">{getBearCase(selectedStock.Ticker)}</p>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Security card: opened from the feed, the watchlist, the sector rows and the search box */}
+      {cardTicker && (
+        <SecurityCard
+          key={cardTicker}
+          ticker={cardTicker}
+          lang={lang}
+          onClose={closeCard}
+          onOpenChart={openChartModal}
+          onOpenProfile={openProfileModal}
+          extraRisk={getBearCase(cardTicker)}
+          onTrade={setTradeReq}
+          onAlert={p => setAlertsOpen({ prefill: p })}
+        />
       )}
 
-      {/* Investment Thesis Modal */}
-      {thesisModalOpen && (
-        <div className="modal-overlay" onClick={() => setThesisModalOpen(false)}>
-          <div className="modal-content thesis-modal-content" onClick={e => e.stopPropagation()}>
+      {/* Price history modal (real data) */}
+      {chartTicker && <PriceChartModal ticker={chartTicker} lang={lang} onClose={() => setChartTicker(null)} />}
+
+      {/* Alerts panel, on top of a card it was opened from */}
+      {alertsOpen && (
+        <AlertsPanel
+          lang={lang}
+          prefill={alertsOpen.prefill}
+          onClose={closeAlerts}
+          onOpenCard={sym => { setAlertsOpen(false); setCardTicker(sym); }}
+          onCheckNow={alertChecker.check}
+          checking={alertChecker.checking}
+        />
+      )}
+      <AlertToast items={alertChecker.latest} lang={lang} onOpen={() => { alertChecker.dismissLatest(); setAlertsOpen({ prefill: null }); }} onDismiss={alertChecker.dismissLatest} />
+
+      {/* Virtual trade, on top of the card or the portfolio */}
+      {tradeReq && <TradeDialog key={`${tradeReq.symbol}-${tradeReq.side}`} {...tradeReq} lang={lang} onClose={closeTrade} />}
+
+      {/* Company profile modal (descriptive, AI-written) */}
+      {profileModalOpen && (
+        <div className="modal-overlay" ref={profileOverlayRef} onClick={closeProfile}>
+          <div className="modal-content thesis-modal-content" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
             <div className="modal-header">
               <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <h2 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 900, color: 'var(--text-main)' }}>
-                  {selectedThesis ? `${selectedThesis.Ticker} - ${selectedThesis.Name}` : lang === 'he' ? 'טוען תזת השקעה...' : 'Loading Investment Thesis...'}
+                <h2 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 900, color: 'var(--text-main)' }}>
+                  {selectedProfile?.Name ? `${selectedProfile.Ticker} - ${selectedProfile.Name}` : selectedProfile?.Ticker ?? (lang === 'he' ? 'טוען...' : 'Loading...')}
                 </h2>
-                {selectedThesis && (
-                  <span style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 'bold', marginTop: '0.2rem' }}>
-                    {selectedThesis.Sector}
-                  </span>
+                {selectedProfile?.Sector && (
+                  <span style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 'bold', marginTop: '0.2rem' }}>{selectedProfile.Sector}</span>
                 )}
               </div>
-              <button className="close-btn" onClick={() => setThesisModalOpen(false)}><X size={24} /></button>
+              <button className="close-btn" onClick={() => setProfileModalOpen(false)} aria-label={t.close}><X size={24} /></button>
             </div>
-            
+
             <div className="modal-body" style={{ padding: '1.5rem 2rem' }}>
-              {thesisLoading ? (
-                <div className="chart-loading">
-                  <Activity size={48} className="spinner" />
-                </div>
-              ) : selectedThesis ? (
+              {profileLoading ? (
+                <div className="chart-loading"><Activity size={48} className="spinner" /></div>
+              ) : selectedProfile && !selectedProfile.unavailable ? (
                 <div className="thesis-popup-body">
-                  <div className="thesis-popup-section">
-                    <h4 className="thesis-popup-section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 'bold', fontSize: '1.05rem', color: 'var(--text-main)', borderBottom: '1px solid var(--panel-border)', paddingBottom: '0.4rem', margin: '0 0 0.5rem 0' }}>
-                      <TrendingUp size={16} /> 
-                      {lang === 'he' ? 'א. סיבת המעקב (Why Tracked)' : 'A. Why Tracked'}
-                    </h4>
-                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: '0 0 1.5rem 0' }}>{selectedThesis.WhyTracked}</p>
-                  </div>
-
-                  <div className="thesis-popup-section">
-                    <h4 className="thesis-popup-section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 'bold', fontSize: '1.05rem', color: 'var(--text-main)', borderBottom: '1px solid var(--panel-border)', paddingBottom: '0.4rem', margin: '0 0 0.5rem 0' }}>
-                      <Zap size={16} />
-                      {lang === 'he' ? 'ב. מיקום הפוטנציאל והקטליזטור (Where is the Edge)' : 'B. Where is the Edge'}
-                    </h4>
-                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: '0 0 1.5rem 0' }}>{selectedThesis.WhereIsEdge}</p>
-                  </div>
-
-                  <div className="thesis-popup-section">
-                    <h4 className="thesis-popup-section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 'bold', fontSize: '1.05rem', color: 'var(--success)', borderBottom: '1px solid var(--panel-border)', paddingBottom: '0.4rem', margin: '0 0 0.5rem 0' }}>
-                      <ActivityIcon size={16} />
-                      {lang === 'he' ? 'ג. למה עכשיו (Timing & Valuation Rationale)' : 'C. Timing & Valuation Rationale'}
-                    </h4>
-                    <p className="thesis-popup-text" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: 'var(--text-main)', margin: 0 }}>{selectedThesis.TimingValuation}</p>
-                  </div>
+                  {([
+                    ['WhatItDoes', lang === 'he' ? 'מה החברה עושה' : 'What the company does', <Server size={16} key="i" />],
+                    ['Strengths', lang === 'he' ? 'יתרונות' : 'Strengths', <TrendingUp size={16} key="i" />],
+                    ['Risks', lang === 'he' ? 'סיכונים' : 'Risks', <ActivityIcon size={16} key="i" />],
+                  ] as const).map(([key, title, icon]) => (
+                    <div key={key} className="thesis-popup-section">
+                      <h4 className={`profile-section-title ${key === 'Risks' ? 'risk' : ''}`}>{icon} {title}</h4>
+                      <p className="profile-section-text"><AutoTerms text={selectedProfile[key] ?? ''} /></p>
+                    </div>
+                  ))}
+                  <p className="data-stamp">
+                    {lang === 'he'
+                      ? 'נכתב על ידי AI בלי נתונים עדכניים. זה תיאור כללי ולא המלצה, וכדאי לאמת מול הדוחות של החברה.'
+                      : 'Written by AI without live data. A general description, not a recommendation; verify against the company\'s reports.'}
+                  </p>
                 </div>
               ) : (
-                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--danger)' }}>
-                  {lang === 'he' ? 'שגיאה בטעינת הנתונים.' : 'Error loading thesis data.'}
-                </div>
+                <p className="empty-note">
+                  {lang === 'he' ? 'פרופיל החברה לא זמין כרגע. הוא נכתב על ידי AI, ושירות ה-AI לא מחובר או לא ענה.' : 'The company profile is not available right now. It is written by AI, and the AI service is not connected or did not respond.'}
+                </p>
               )}
             </div>
           </div>
@@ -969,6 +970,15 @@ function App() {
       )}
 
     </div>
+  );
+}
+
+function App() {
+  const [lang, setLang] = useState<'he' | 'en'>('he');
+  return (
+    <GlossaryProvider lang={lang}>
+      <Dashboard lang={lang} setLang={setLang} />
+    </GlossaryProvider>
   );
 }
 

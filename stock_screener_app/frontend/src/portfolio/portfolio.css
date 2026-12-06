@@ -1,0 +1,91 @@
+/* Virtual portfolio and trade dialog */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.primary-btn {
+  background: var(--accent); color: #fff; border: none; border-radius: 10px; padding: 0.7rem 1.2rem;
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.primary-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.primary-btn:focus-visible, .mini-btn:focus-visible, .pf-sym:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mini-btn {
+  display: inline-flex; align-items: center; gap: 0.3rem; background: transparent; color: var(--text-main);
+  border: 1px solid var(--panel-border); border-radius: 8px; padding: 0.3rem 0.65rem; font: inherit; font-size: 0.82rem; cursor: pointer;
+}
+.mini-btn:hover { border-color: var(--accent); }
+.mini-btn.danger { border-color: var(--danger); color: var(--danger); }
+
+.portfolio-btn-modern {
+  display: flex; align-items: center; gap: 0.45rem; padding: 0.5rem 0.9rem; border-radius: 99px;
+  border: 1px solid var(--panel-border); background: rgba(0, 0, 0, 0.45); color: #fff; font: inherit; font-weight: 700; cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+[data-theme='light'] .portfolio-btn-modern { background: rgba(255, 255, 255, 0.7); color: #1e293b; }
+.portfolio-btn-modern:hover { border-color: var(--accent); }
+@media (max-width: 640px) { .portfolio-btn-modern { padding: 0.5rem 0.65rem; } }
+
+.portfolio-view { max-width: 980px; max-height: 92vh; overflow: hidden; }
+.portfolio-view .modal-header h2 { display: flex; align-items: center; gap: 0.5rem; }
+.pf-intro { display: flex; flex-direction: column; gap: 0.6rem; line-height: 1.65; max-width: 640px; }
+.pf-intro .primary-btn { align-self: flex-start; margin-top: 0.5rem; }
+
+.pf-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; }
+.pf-big { display: flex; flex-direction: column; gap: 0.2rem; background: rgba(148, 163, 184, 0.07); border: 1px solid var(--panel-border); border-radius: 12px; padding: 0.85rem 1rem; }
+.pf-big strong { font-size: 1.45rem; color: var(--text-main); }
+.rtl .pf-big .num { align-self: flex-start; }
+
+.pf-table-wrap { overflow-x: auto; }
+.pf-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.pf-table th { text-align: start; font-weight: 600; color: var(--text-muted); padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--panel-border); white-space: nowrap; }
+.pf-table td { padding: 0.55rem 0.5rem; border-bottom: 1px solid var(--panel-border); vertical-align: middle; }
+.pf-table td.pf-n { white-space: nowrap; unicode-bidi: isolate; }
+.rtl .pf-table td.pf-n { text-align: right; }
+.pf-sym { background: none; border: none; padding: 0; font: inherit; font-weight: 800; color: var(--accent); cursor: pointer; text-decoration: underline; display: block; }
+.pf-name { display: block; color: var(--text-muted); font-size: 0.78rem; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-weight { width: 4.5rem; height: 0.4rem; background: rgba(148, 163, 184, 0.15); border-radius: 99px; overflow: hidden; }
+.pf-weight span { display: block; height: 100%; background: var(--accent); }
+.pf-actions { white-space: nowrap; }
+.pf-actions .mini-btn + .mini-btn { margin-inline-start: 0.3rem; }
+
+.pf-summary { cursor: pointer; margin: 0; }
+.pf-trades { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; }
+.pf-trades li { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px dashed var(--panel-border); }
+.pf-side { font-weight: 800; }
+.pf-side.buy { color: var(--accent); }
+.pf-side.sell { color: var(--warning); }
+
+.pf-settings { border-bottom: none; }
+.pf-settings-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.pf-confirm { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.88rem; }
+.pf-commission { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.8rem; align-items: flex-end; }
+.pf-commission label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--text-muted); }
+.pf-commission input, .trade-qty input {
+  width: 8rem; padding: 0.45rem 0.6rem; border-radius: 8px; border: 1px solid var(--panel-border);
+  background: rgba(0, 0, 0, 0.25); color: var(--text-main); font: inherit;
+}
+[data-theme='light'] .pf-commission input, [data-theme='light'] .trade-qty input { background: #fff; }
+.pf-commission .sc-note { flex-basis: 100%; }
+
+.trade-dialog { max-width: 520px; max-height: 92vh; overflow: hidden; }
+.trade-dialog .modal-header h2 { display: flex; flex-direction: column; gap: 0.2rem; font-size: 1.3rem; }
+.trade-body { overflow-y: auto; padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 0.9rem; }
+.chart-loading.small { height: 140px; }
+.trade-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.7rem; }
+.trade-price strong { font-size: 1.4rem; color: var(--text-main); }
+.trade-price .sc-note { flex-basis: 100%; margin: 0; }
+.trade-qty { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+.trade-qty input { font-size: 1.1rem; font-weight: 700; }
+.trade-qty .link-btn { margin: 0; }
+.trade-breakdown { margin: 0; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; }
+.trade-breakdown div { display: flex; justify-content: space-between; gap: 1rem; }
+.trade-breakdown dt { color: var(--text-muted); }
+.trade-breakdown dd { margin: 0; unicode-bidi: isolate; direction: ltr; font-weight: 600; color: var(--text-main); }
+.trade-breakdown dd.up { color: var(--success); }
+.trade-breakdown dd.down { color: var(--danger); }
+.trade-breakdown .total { border-top: 1px solid var(--panel-border); padding-top: 0.35rem; font-size: 1rem; }
+.trade-breakdown .total dd { font-weight: 800; }
+.trade-error { margin: 0; color: var(--danger); font-size: 0.9rem; }
+.trade-confirm { width: 100%; }
+.trade-done { display: flex; flex-direction: column; gap: 0.9rem; align-items: flex-start; }
+
+.sc-trade { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+.sc-trade .sc-note { margin: 0; }
