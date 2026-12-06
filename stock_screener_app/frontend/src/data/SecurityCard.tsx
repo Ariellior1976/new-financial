@@ -253,9 +253,13 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
           {he && data.about_en && <p className="sc-note">התיאור באנגלית, כפי שהחברה מסרה ל-Yahoo Finance.</p>}
           {data.details_available === false && (
             <p className="sc-note">
-              {he
-                ? 'Yahoo Finance לא מסר כרגע את פרטי החברה: תיאור, סקטור, שווי שוק, נתונים פיננסיים ותאריך הדוח. המחיר, הביצועים והגרף מעודכנים.'
-                : 'Yahoo Finance is not providing the details right now: description, sector, market cap, financials and report date. Price, performance and the chart are up to date.'}
+              {data.details_source === 'SEC EDGAR'
+                ? he
+                  ? 'Yahoo Finance לא מסר כרגע את תיאור החברה. הענף, שווי השוק והמספרים של החברה נלקחו מהדוחות שהיא הגישה לרשות ניירות ערך האמריקאית (SEC).'
+                  : 'Yahoo Finance is not providing the company description right now. The industry, market cap and company numbers come from its filings with the US Securities and Exchange Commission (SEC).'
+                : he
+                  ? 'Yahoo Finance לא מסר כרגע את פרטי החברה: תיאור, סקטור, שווי שוק, נתונים פיננסיים ותאריך הדוח. המחיר, הביצועים והגרף מעודכנים.'
+                  : 'Yahoo Finance is not providing the details right now: description, sector, market cap, financials and report date. Price, performance and the chart are up to date.'}
             </p>
           )}
           {onOpenProfile && data.type === 'EQUITY' && (
@@ -364,6 +368,13 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
       {f && (
         <section className="sc-section">
           <h3 className="sc-title">{he ? 'המספרים של החברה' : 'Company numbers'}</h3>
+          {data.financials_period_end && (
+            <p className="sc-note sc-basis">
+              {he
+                ? `לפי הדוח השנתי שהוגש ל-SEC, לשנה שהסתיימה ב-${fmtDate(data.financials_period_end, lang)}. מכפיל הרווח, הדיבידנד ושווי השוק מחושבים לפי המחיר של היום.`
+                : `From the annual report filed with the SEC, for the year ended ${fmtDate(data.financials_period_end, lang)}. P/E, dividend yield and market cap use today's price.`}
+            </p>
+          )}
           <div className="facts">
             <Fact
               label={<Term id="pe">{he ? 'מכפיל רווח' : 'P/E'}</Term>}
@@ -381,7 +392,9 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
             <Fact
               label={<Term id="revenue">{he ? 'צמיחה בהכנסות' : 'Revenue growth'}</Term>}
               value={<span className={`num ${tone(f.revenue_growth_pct)}`}>{fmtPct(f.revenue_growth_pct, lang)}</span>}
-              explain={he ? 'ברבעון האחרון לעומת אותו רבעון בשנה שעברה.' : 'Latest quarter versus the same quarter a year earlier.'}
+              explain={data.financials_period_end
+                ? he ? 'בשנה של הדוח השנתי האחרון לעומת השנה שלפניה.' : 'Latest annual report year versus the year before.'
+                : he ? 'ברבעון האחרון לעומת אותו רבעון בשנה שעברה.' : 'Latest quarter versus the same quarter a year earlier.'}
             />
             <Fact
               label={<Term id="margin">{he ? 'שיעור רווח נקי' : 'Net margin'}</Term>}
@@ -423,7 +436,13 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
             <Fact
               label={<Term id="earnings-report">{he ? 'הדוח הבא' : 'Next report'}</Term>}
               value={data.next_earnings ? fmtDate(data.next_earnings, lang) : noData(lang)}
-              explain={data.next_earnings ? (he ? 'תאריך משוער לפי Yahoo. סביב הדוח המחיר נוטה לזוז חזק.' : 'Estimated date from Yahoo. Prices often move sharply around it.') : undefined}
+              explain={data.next_earnings
+                ? data.next_earnings_estimated
+                  ? he
+                    ? 'הערכה שלנו: 52 שבועות אחרי הדוח המקביל בשנה שעברה, לפי הדיווחים ל-SEC. החברה עוד לא פרסמה תאריך. סביב הדוח המחיר נוטה לזוז חזק.'
+                    : 'Our estimate: 52 weeks after the matching report last year, from SEC filings. The company has not announced a date. Prices often move sharply around it.'
+                  : he ? 'תאריך משוער לפי Yahoo. סביב הדוח המחיר נוטה לזוז חזק.' : 'Estimated date from Yahoo. Prices often move sharply around it.'
+                : undefined}
             />
             <Fact label={<Term id="market-cap">{he ? 'שווי שוק' : 'Market cap'}</Term>} value={fmtCompact(data.market_cap, data.currency, lang)} />
           </div>

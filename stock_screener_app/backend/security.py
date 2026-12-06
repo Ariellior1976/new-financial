@@ -17,6 +17,7 @@ from datetime import date, timedelta
 import yfinance as yf
 
 from backend import market_data as md
+from backend import sec_data
 from backend.cache import cached
 
 ALLOWED_EXCHANGES = {"NMS", "NYQ", "NGM", "NCM", "ASE", "PCX", "BTS", "NAS", "TLV"}
@@ -326,10 +327,41 @@ def get_security(ticker: str) -> dict | None:
                 "top_holdings": _top_holdings(t),
             }
 
+        if qtype == "EQUITY" and not details_ok and card["exchange"] == "US":
+            _fill_from_sec(card, ticker, price)
+
         card["highlights"] = _highlights(card)
         return card
 
     return cached(f"security:{ticker}", _fetch, ok=lambda d: d is not None)
+
+
+def _fill_from_sec(card: dict, ticker: str, price: float | None) -> None:
+    """When Yahoo will not give the details, take what SEC filings have. Only empty fields are filled."""
+    try:
+        sec = sec_data.details(ticker, price)
+    except Exception as e:
+        print(f"[security] SEC failed for {ticker}: {e}")
+        sec = None
+    if not sec:
+        return
+    for key in ("sector", "industry", "market_cap"):
+        if card.get(key) is None and sec.get(key) is not None:
+            card[key] = sec[key]
+    fin = card.setdefault("financials", {})
+    filled = False
+    for key in ("pe", "profit_margin_pct", "revenue_growth_pct", "debt_to_equity", "cash_exceeds_debt", "dividend_yield_pct"):
+        if fin.get(key) is None and sec.get(key) is not None:
+            fin[key] = sec[key]
+            filled = True
+    if card.get("next_earnings") is None and sec.get("next_report_estimate"):
+        card["next_earnings"] = sec["next_report_estimate"]
+        card["next_earnings_estimated"] = True
+    card["details_source"] = sec_data.SOURCE
+    card["source"] = f"{card['source']}, {sec_data.SOURCE}"
+    if filled and sec.get("period_end"):
+        # Ratios from the last annual report, not the trailing twelve months Yahoo uses.
+        card["financials_period_end"] = sec["period_end"]
 
 
 def get_earnings(symbols: list[str]) -> dict:
@@ -338,8 +370,15 @@ def get_earnings(symbols: list[str]) -> dict:
     for sym in sorted({s.upper() for s in symbols if md.valid_ticker(s)})[:30]:
         def _fetch(sym=sym):
             try:
-                return {"date": _next_earnings(yf.Ticker(sym))}
+                d = _next_earnings(yf.Ticker(sym))
             except Exception:
-                return {"date": None}
+                d = None
+            if d is None:
+                # Yahoo refuses the calendar from some hosts; estimate from SEC filings instead.
+                try:
+                    d = (sec_data.summary(sym) or {}).get("next_report_estimate")
+                except Exception:
+                    d = None
+            return {"date": d}
         out[sym] = cached(f"earnings:{sym}", _fetch, ttl=timedelta(hours=12), ok=lambda d: d["date"] is not None)["date"]
     return {"earnings": out, "source": md.SOURCE, "fetched_at": md.now_iso()}
