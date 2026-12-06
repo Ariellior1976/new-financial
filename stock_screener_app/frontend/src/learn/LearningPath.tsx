@@ -16,7 +16,7 @@ interface Props {
   initialLesson?: string | null;
 }
 
-/** Nine short lessons, from "what is a stock" to opening an account, each with a short quiz. */
+/** Short lessons, from "what is a stock" to moving to real money, each with a short quiz. */
 export default function LearningPath({ lang, onClose, onTry, initialLesson }: Props) {
   const he = lang === 'he';
   const overlayRef = useRef<HTMLDivElement>(null);

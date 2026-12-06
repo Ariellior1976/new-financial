@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import axios from 'axios';
-import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet, GraduationCap, Bell } from 'lucide-react';
+import { Activity, TrendingUp, Zap, Server, Globe, MessageSquare, Send, X, BarChart2, Activity as ActivityIcon, LineChart as LineChartIcon, Sun, Moon, Play, Pause, Info, UserRound, BookOpen, CloudOff, Wallet, GraduationCap, Bell, Landmark } from 'lucide-react';
 import './index.css';
 import Onboarding from './onboarding/Onboarding';
 import GlossaryProvider from './glossary/GlossaryProvider';
@@ -21,6 +21,7 @@ import LearningPath from './learn/LearningPath';
 import { lessons, type TryAction } from './learn/lessons';
 import { doneCount, isDone, useProgress } from './learn/progress';
 import './learn/learn.css';
+import RealMoneyGuide from './guide/RealMoneyGuide';
 import AlertsPanel, { type AlertPrefill } from './alerts/AlertsPanel';
 import AlertToast from './alerts/AlertToast';
 import { useAlerts } from './alerts/store';
@@ -183,6 +184,8 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
   useAccountSync(lang);
   // Learning path
   const [learnOpen, setLearnOpen] = useState<false | { lesson: string | null }>(false);
+  // Real-money guide: costs calculator, account types, tax
+  const [guideOpen, setGuideOpen] = useState(false);
   const learning = useProgress();
   const learnDone = doneCount(learning);
   const learnNext = lessons.find(l => !isDone(learning, l.id));
@@ -422,6 +425,7 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
     if (a.kind === 'card') setCardTicker(a.symbol);
     else if (a.kind === 'portfolio') setPortfolioOpen(true);
     else if (a.kind === 'glossary') glossary.openPanel(a.termId);
+    else if (a.kind === 'guide') setGuideOpen(true);
     else {
       // The questionnaire is a full-screen flow of its own.
       setLearnOpen(false);
@@ -471,6 +475,10 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
         <button className="learn-btn-modern" onClick={() => setLearnOpen({ lesson: null })} aria-label={lang === 'he' ? 'מסלול למידה' : 'Learning path'}>
           <GraduationCap size={16} />
           <span className="top-btn-label">{lang === 'he' ? 'מסלול למידה' : 'Learning path'}</span>
+        </button>
+        <button className="guide-btn-modern" onClick={() => setGuideOpen(true)} aria-label={lang === 'he' ? 'מעבר לכסף אמיתי' : 'Moving to real money'}>
+          <Landmark size={16} />
+          <span className="top-btn-label">{lang === 'he' ? 'כסף אמיתי' : 'Real money'}</span>
         </button>
         <button className="portfolio-btn-modern" onClick={() => setPortfolioOpen(true)} aria-label={lang === 'he' ? 'התיק הווירטואלי' : 'Virtual portfolio'}>
           <Wallet size={16} />
@@ -826,6 +834,9 @@ function Dashboard({ lang, setLang }: { lang: 'he' | 'en'; setLang: React.Dispat
 
       {/* Learning path (lowest, so cards and the portfolio opened from a lesson show on top) */}
       {learnOpen && <LearningPath lang={lang} onClose={closeLearn} onTry={onLearnTry} initialLesson={learnOpen.lesson} />}
+
+      {/* Real-money guide (under the portfolio, so the portfolio opened from it shows on top) */}
+      {guideOpen && <RealMoneyGuide lang={lang} onClose={() => setGuideOpen(false)} onOpenPortfolio={() => setPortfolioOpen(true)} />}
 
       {/* Virtual portfolio (under the card, so a card opened from it shows on top) */}
       {portfolioOpen && (
