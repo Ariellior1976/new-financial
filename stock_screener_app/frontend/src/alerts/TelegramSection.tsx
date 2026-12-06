@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Send } from 'lucide-react';
 import type { Lang } from '../data/types';
 import { getDeviceToken, sendTest, startLink, unlink, useTelegramStatus } from './telegram';
+import { dismissBackup, getBackup, restoreBackup, useAccountInfo } from '../account/sync';
 
 /** Link this browser to a Telegram chat, so alerts arrive even when the site is closed. */
 export default function TelegramSection({ lang, hasRules }: { lang: Lang; hasRules: boolean }) {
@@ -12,6 +13,7 @@ export default function TelegramSection({ lang, hasRules }: { lang: Lang; hasRul
   const waiting = !!url;
   const { status, loaded, refresh } = useTelegramStatus(waiting);
   const linked = !!status?.linked && !!getDeviceToken();
+  const account = useAccountInfo();
   if (waiting && linked) setUrl(null);
 
   const connect = async () => {
@@ -63,6 +65,24 @@ export default function TelegramSection({ lang, hasRules }: { lang: Lang; hasRul
           <p className="tg-linked">
             {he ? `מחובר לטלגרם${status.bot ? ` דרך @${status.bot}` : ''}. ההתראות נבדקות בשרת כל 5 דקות ונשלחות גם כשהאתר סגור.` : `Linked to Telegram${status.bot ? ` via @${status.bot}` : ''}. Alerts are checked on the server every 5 minutes and sent even when the site is closed.`}
           </p>
+          <p className="sc-note">
+            {he
+              ? `ההתראות והתיק הווירטואלי משותפים לכל המכשירים שמחוברים לצ'אט הזה${account && account.devices > 1 ? ` (${account.devices} מכשירים)` : ''}. כדי להוסיף מכשיר, פותחים בו את האתר ולוחצים שם "חיבור לטלגרם".`
+              : `Alerts and the virtual portfolio are shared by every device linked to this chat${account && account.devices > 1 ? ` (${account.devices} devices)` : ''}. To add a device, open the site there and press "Connect Telegram".`}
+          </p>
+          {account?.backupAt && getBackup() && (
+            <div className="tg-backup" role="status">
+              <p>
+                {he
+                  ? 'התיק הווירטואלי במכשיר הזה היה שונה מהתיק המשותף, ולכן מוצג עכשיו התיק המשותף. העותק מהמכשיר הזה נשמר.'
+                  : "This device's virtual portfolio differed from the shared one, so the shared one is shown. This device's copy was kept."}
+              </p>
+              <div className="quick-adds">
+                <button type="button" className="mini-btn" onClick={restoreBackup}>{he ? 'להחזיר את העותק מהמכשיר הזה' : "Use this device's copy"}</button>
+                <button type="button" className="mini-btn" onClick={dismissBackup}>{he ? 'להשאיר את התיק המשותף' : 'Keep the shared one'}</button>
+              </div>
+            </div>
+          )}
           {!hasRules && <p className="sc-note">{he ? 'עוד אין התראות להפעיל. הוסיפו התראה למעלה.' : 'No alerts yet. Add one above.'}</p>}
           <div className="quick-adds">
             <button type="button" className="mini-btn" onClick={test} disabled={busy}>{he ? 'שליחת הודעת בדיקה' : 'Send a test message'}</button>

@@ -71,3 +71,11 @@
 .telegram a.mini-btn { text-decoration: none; }
 .tg-linked { color: var(--success); font-weight: 600; }
 .tg-tag { font-size: 0.72rem; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 0.45rem; white-space: nowrap; }
+
+.tg-backup {
+  border: 1px solid var(--warning, #d9a400);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.tg-backup p { margin: 0 0 8px; }

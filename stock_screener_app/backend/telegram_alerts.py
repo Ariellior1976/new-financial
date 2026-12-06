@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
+from backend import account_state
 from backend import alert_rules
 from backend import market_data as md
 
@@ -63,6 +64,7 @@ def _db() -> sqlite3.Connection:
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL")  # the poller thread and API requests write together
     conn.execute("""CREATE TABLE IF NOT EXISTS devices (
         token_hash TEXT PRIMARY KEY,
         chat_id INTEGER,
@@ -87,6 +89,20 @@ def _db() -> sqlite3.Connection:
         delivered INTEGER DEFAULT 0
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS fired_device ON fired(token_hash, id)")
+    # One account per Telegram chat: every device linked to the chat shares its rules and portfolio.
+    conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
+        chat_id INTEGER PRIMARY KEY,
+        lang TEXT DEFAULT 'he',
+        version INTEGER NOT NULL DEFAULT 0,
+        state_json TEXT,
+        rules_json TEXT DEFAULT '[]',
+        portfolio_json TEXT,
+        updated REAL
+    )""")
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(fired)")}
+    if "chat_id" not in cols:
+        conn.execute("ALTER TABLE fired ADD COLUMN chat_id INTEGER")
+    conn.execute("CREATE INDEX IF NOT EXISTS fired_chat ON fired(chat_id, id)")
     return conn
 
 
@@ -163,34 +179,122 @@ def status(device_token: str, since_id: int = 0, restore: str | None = None) -> 
         d = _device(conn, device_token, restore)
         if not d:
             return {"configured": True, "linked": False, "known": False, "receiving": _conflict is None}
-        rows = conn.execute("SELECT * FROM fired WHERE token_hash = ? AND id > ? ORDER BY id DESC LIMIT 50",
-                            (d["token_hash"], since_id)).fetchall()
+        rows = [] if d["chat_id"] is None else conn.execute(
+            "SELECT * FROM fired WHERE chat_id = ? AND id > ? ORDER BY id DESC LIMIT 50", (d["chat_id"], since_id)).fetchall()
     fired = [{"id": r["id"], "rule_id": r["rule_id"], "key": r["key"], "at": r["at"], "symbol": r["symbol"],
               "title": json.loads(r["title_json"]), "body": json.loads(r["body_json"])} for r in rows]
     return {"configured": True, "known": True, "linked": d["chat_id"] is not None, "bot": bot_username(),
             "receiving": _conflict is None, "fired": fired, "restore": _restore_note(d), "restored": not known_before, "lang": d["lang"] or "he"}
 
 
+def _merge_alert_rules(clean: list[dict], old_json: str | None) -> list[dict]:
+    """Keep keys the server already alerted, so a rule never fires twice across both channels.
+    A browser re-arms a one-shot price rule by raising its "rearm" counter."""
+    old = {r["id"]: r for r in json.loads(old_json or "[]")}
+    for r in clean:
+        o = old.get(r["id"])
+        if not o or r["rearm"] > o.get("rearm", 0):
+            continue
+        r["firedKeys"] = sorted(set(r["firedKeys"]) | set(o["firedKeys"]))[-50:]
+        if r["kind"] in alert_rules.ONE_SHOT and f"hit:{alert_rules._num_key(r['threshold'])}" in r["firedKeys"]:
+            r["enabled"] = False
+    return clean
+
+
+def _store_alert_rules(conn, chat_id: int, rules, portfolio_summary, lang: str):
+    """The account's copy of the rules that check_all evaluates."""
+    conn.execute("INSERT OR IGNORE INTO accounts (chat_id, lang, updated) VALUES (?, ?, ?)", (chat_id, lang, time.time()))
+    old = conn.execute("SELECT rules_json FROM accounts WHERE chat_id = ?", (chat_id,)).fetchone()
+    clean = _merge_alert_rules(alert_rules.clean_rules(rules), old["rules_json"])
+    pf = alert_rules.clean_portfolio(portfolio_summary)
+    conn.execute("UPDATE accounts SET rules_json = ?, portfolio_json = ?, lang = ? WHERE chat_id = ?",
+                 (json.dumps(clean), json.dumps(pf) if pf else None, lang, chat_id))
+
+
 def sync(device_token: str, rules, portfolio, lang: str, restore: str | None = None) -> bool:
-    clean = alert_rules.clean_rules(rules)
-    pf = alert_rules.clean_portfolio(portfolio)
+    """Older browsers: rules and a portfolio summary only. A device that is not linked yet keeps
+    them on its own row until Start links it to a chat."""
+    lang = "en" if lang == "en" else "he"
     with _lock, _db() as conn:
         d = _device(conn, device_token, restore)
         if not d:
             return False
-        # Keep keys the server already alerted, so a rule never fires twice across both channels.
-        # A browser re-arms a one-shot price rule by raising its "rearm" counter.
-        old = {r["id"]: r for r in json.loads(d["rules_json"] or "[]")}
-        for r in clean:
-            o = old.get(r["id"])
-            if not o or r["rearm"] > o.get("rearm", 0):
-                continue
-            r["firedKeys"] = sorted(set(r["firedKeys"]) | set(o["firedKeys"]))[-50:]
-            if r["kind"] in alert_rules.ONE_SHOT and f"hit:{alert_rules._num_key(r['threshold'])}" in r["firedKeys"]:
-                r["enabled"] = False
-        conn.execute("UPDATE devices SET rules_json = ?, portfolio_json = ?, lang = ? WHERE token_hash = ?",
-                     (json.dumps(clean), json.dumps(pf) if pf else None, "en" if lang == "en" else "he", d["token_hash"]))
+        if d["chat_id"] is None:
+            conn.execute("UPDATE devices SET rules_json = ?, portfolio_json = ?, lang = ? WHERE token_hash = ?",
+                         (json.dumps(alert_rules.clean_rules(rules)), json.dumps(alert_rules.clean_portfolio(portfolio)),
+                          lang, d["token_hash"]))
+        else:
+            _store_alert_rules(conn, d["chat_id"], rules, portfolio, lang)
     return True
+
+
+# ---------------------------------------------------------------- shared state (all devices of a chat)
+
+_put_times: dict[str, list[float]] = {}
+PUTS_PER_MINUTE = 30
+
+
+class NotLinked(Exception):
+    pass
+
+
+class Conflict(Exception):
+    def __init__(self, current: dict):
+        self.current = current
+
+
+class RateLimited(Exception):
+    pass
+
+
+def _linked_device(conn, device_token: str, restore: str | None):
+    d = _device(conn, device_token, restore)
+    if not d:
+        raise PermissionError("unknown device")
+    if d["chat_id"] is None:
+        raise NotLinked()
+    return d
+
+
+def _state_of(conn, chat_id: int) -> dict:
+    a = conn.execute("SELECT version, state_json, updated FROM accounts WHERE chat_id = ?", (chat_id,)).fetchone()
+    if not a or not a["state_json"]:
+        return {"version": a["version"] if a else 0, "state": None, "updated": a["updated"] if a else None}
+    return {"version": a["version"], "state": json.loads(a["state_json"]), "updated": a["updated"]}
+
+
+def get_state(device_token: str, restore: str | None = None) -> dict:
+    with _lock, _db() as conn:
+        d = _linked_device(conn, device_token, restore)
+        st = _state_of(conn, d["chat_id"])
+        st["devices"] = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ?", (d["chat_id"],)).fetchone()[0]
+        return st
+
+
+def put_state(device_token: str, base_version, raw_state, lang: str, restore: str | None = None) -> dict:
+    """Replace the account's state if base_version is still current; otherwise Conflict with the current state.
+    The version check and the write are one UPDATE, so two devices cannot both win."""
+    if isinstance(base_version, bool) or not isinstance(base_version, int) or not 0 <= base_version < 2**31:
+        raise account_state.Invalid("base_version")
+    state = account_state.clean_state(raw_state)
+    lang = "en" if lang == "en" else "he"
+    th = _hash(device_token)
+    now = time.time()
+    recent = [t for t in _put_times.get(th, []) if t > now - 60]
+    if len(recent) >= PUTS_PER_MINUTE:
+        raise RateLimited()
+    _put_times[th] = recent + [now]
+    with _lock, _db() as conn:
+        d = _linked_device(conn, device_token, restore)
+        chat = d["chat_id"]
+        conn.execute("INSERT OR IGNORE INTO accounts (chat_id, lang, updated) VALUES (?, ?, ?)", (chat, lang, now))
+        cur = conn.execute("UPDATE accounts SET state_json = ?, version = version + 1, updated = ?, lang = ? "
+                           "WHERE chat_id = ? AND version = ?",
+                           (json.dumps(state, ensure_ascii=False), now, lang, chat, base_version))
+        if cur.rowcount != 1:
+            raise Conflict(_state_of(conn, chat))
+        _store_alert_rules(conn, chat, state["rules"], account_state.portfolio_summary(state["portfolio"]), lang)
+        return {"version": base_version + 1, "updated": now}
 
 
 def unlink(device_token: str) -> bool:
@@ -198,9 +302,13 @@ def unlink(device_token: str) -> bool:
         d = _device(conn, device_token)
         if not d:
             return False
-        conn.execute("DELETE FROM fired WHERE token_hash = ?", (d["token_hash"],))
         conn.execute("DELETE FROM devices WHERE token_hash = ?", (d["token_hash"],))
-    if d["chat_id"]:
+        left = 0 if d["chat_id"] is None else conn.execute(
+            "SELECT COUNT(*) FROM devices WHERE chat_id = ?", (d["chat_id"],)).fetchone()[0]
+    if d["chat_id"] and left:
+        send(d["chat_id"], f"מכשיר אחד נותק מהאתר. {left} מכשירים עדיין מחוברים, וההתראות ממשיכות." if d["lang"] != "en"
+             else f"One device was disconnected. {left} still linked; alerts continue.")
+    elif d["chat_id"]:
         send(d["chat_id"], "החיבור לאתר נותק. לא יישלחו יותר התראות לצ'אט הזה." if d["lang"] != "en"
              else "Disconnected from the site. No more alerts will be sent here.")
     return True
@@ -287,6 +395,7 @@ def handle_update(u: dict):
             send(chat_id, "כדי לחבר את הצ'אט, פתחו את חלון ההתראות באתר ולחצו 'חיבור לטלגרם'.\n\n" + HELP_HE)
             return
         now = time.time()
+        others = 0
         with _lock, _db() as conn:
             d = conn.execute("SELECT * FROM devices WHERE link_code = ?", (arg.strip()[:40],)).fetchone()
             if not d or (d["code_expires"] or 0) < now:
@@ -294,7 +403,15 @@ def handle_update(u: dict):
             else:
                 conn.execute("UPDATE devices SET chat_id = ?, linked_at = ?, link_code = NULL, code_expires = NULL WHERE token_hash = ?",
                              (chat_id, now, d["token_hash"]))
-        if d:
+                a = conn.execute("SELECT rules_json FROM accounts WHERE chat_id = ?", (chat_id,)).fetchone()
+                if (not a or a["rules_json"] in (None, "[]")) and d["rules_json"] not in (None, "[]"):
+                    _store_alert_rules(conn, chat_id, json.loads(d["rules_json"]),
+                                       json.loads(d["portfolio_json"]) if d["portfolio_json"] else None, d["lang"] or "he")
+                others = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ? AND token_hash != ?",
+                                      (chat_id, d["token_hash"])).fetchone()[0]
+        if d and others:
+            send(chat_id, f"מכשיר נוסף חובר. ההתראות והתיק הווירטואלי משותפים עכשיו ל-{others + 1} מכשירים.\n\n" + HELP_HE)
+        elif d:
             send(chat_id, "מחובר. מעכשיו ההתראות שהגדרת באתר יישלחו לכאן, גם כשהאתר סגור. הבדיקה רצה כל 5 דקות.\n\n" + HELP_HE)
         else:
             send(chat_id, "הקישור לא תקף או שפג תוקפו (15 דקות). אפשר לבקש קישור חדש בחלון ההתראות באתר.")
@@ -306,14 +423,16 @@ def handle_update(u: dict):
 
     elif cmd == "/status":
         with _db() as conn:
-            rows = conn.execute("SELECT rules_json FROM devices WHERE chat_id = ?", (chat_id,)).fetchall()
-        rules = [r for row in rows for r in json.loads(row["rules_json"] or "[]") if r["enabled"]]
-        if not rows:
+            n = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ?", (chat_id,)).fetchone()[0]
+            a = conn.execute("SELECT rules_json FROM accounts WHERE chat_id = ?", (chat_id,)).fetchone()
+        rules = [r for r in json.loads((a and a["rules_json"]) or "[]") if r["enabled"]]
+        if not n:
             send(chat_id, "הצ'אט הזה לא מחובר לאתר.")
         elif not rules:
             send(chat_id, "מחובר, אבל אין התראות פעילות. אפשר להוסיף אותן בחלון ההתראות באתר.")
         else:
-            send(chat_id, "התראות פעילות:\n" + "\n".join(f"• {describe(r)}" for r in rules))
+            send(chat_id, "התראות פעילות:\n" + "\n".join(f"• {describe(r)}" for r in rules)
+                 + (f"\n\nמכשירים מחוברים: {n}" if n > 1 else ""))
 
     elif cmd == "/help":
         send(chat_id, HELP_HE)
@@ -397,7 +516,8 @@ def check_all():
     if not configured():
         return
     with _db() as conn:
-        devices = conn.execute("SELECT * FROM devices WHERE chat_id IS NOT NULL AND rules_json != '[]'").fetchall()
+        devices = conn.execute("SELECT a.* FROM accounts a WHERE a.rules_json != '[]' AND EXISTS "
+                               "(SELECT 1 FROM devices d WHERE d.chat_id = a.chat_id)").fetchall()
     if not devices:
         return
 
@@ -451,7 +571,7 @@ def _deliver(d, events):
     lang = "en" if d["lang"] == "en" else "he"
     now = md.now_iso()
     with _lock, _db() as conn:
-        fresh = conn.execute("SELECT rules_json FROM devices WHERE token_hash = ?", (d["token_hash"],)).fetchone()
+        fresh = conn.execute("SELECT rules_json FROM accounts WHERE chat_id = ?", (d["chat_id"],)).fetchone()
         if not fresh:
             return
         stored = json.loads(fresh["rules_json"])
@@ -464,13 +584,13 @@ def _deliver(d, events):
             r["firedKeys"] = (r["firedKeys"] + [e["key"]])[-50:]
             if r["kind"] in alert_rules.ONE_SHOT:
                 r["enabled"] = False
-            conn.execute("INSERT INTO fired (token_hash, rule_id, key, at, symbol, title_json, body_json) VALUES (?,?,?,?,?,?,?)",
-                         (d["token_hash"], r["id"], e["key"], now, r["symbol"], json.dumps(e["title"], ensure_ascii=False),
+            conn.execute("INSERT INTO fired (chat_id, rule_id, key, at, symbol, title_json, body_json) VALUES (?,?,?,?,?,?,?)",
+                         (d["chat_id"], r["id"], e["key"], now, r["symbol"], json.dumps(e["title"], ensure_ascii=False),
                           json.dumps(e["body"], ensure_ascii=False)))
             to_send.append(e)
-        conn.execute("UPDATE devices SET rules_json = ? WHERE token_hash = ?", (json.dumps(stored), d["token_hash"]))
-        conn.execute("DELETE FROM fired WHERE token_hash = ? AND id NOT IN (SELECT id FROM fired WHERE token_hash = ? ORDER BY id DESC LIMIT 100)",
-                     (d["token_hash"], d["token_hash"]))
+        conn.execute("UPDATE accounts SET rules_json = ? WHERE chat_id = ?", (json.dumps(stored), d["chat_id"]))
+        conn.execute("DELETE FROM fired WHERE chat_id = ? AND id NOT IN (SELECT id FROM fired WHERE chat_id = ? ORDER BY id DESC LIMIT 100)",
+                     (d["chat_id"], d["chat_id"]))
     for e in to_send:
         footer = "\n\nמידע בלבד, לא ייעוץ השקעות." if lang == "he" else "\n\nInformation only, not investment advice."
         send(d["chat_id"], f"{e['title'][lang]}\n\n{e['body'][lang]}{footer}")
