@@ -269,3 +269,85 @@ def details(ticker: str, price: float | None) -> dict | None:
         out["dividend_yield_pct"] = None if dps is None else round(dps / price * 100, 2)
         out["market_cap"] = shares * price if shares else None
     return out
+
+
+# ------------------------------------------------------------------ business description
+
+import html as _html
+import re as _re
+
+_ITEM1 = _re.compile(r"(?i)\bitem\s*1\.?\s*(?:[-–—:]\s*)?b\s?usiness\b")  # "B USINESS" from small caps
+_ITEM1A = _re.compile(r"(?i)\bitem\s*1a\.?\s*(?:[-–—:]\s*)?r\s?isk\s+f\s?actors\b")  # the heading, not "see Item 1A of Part I"
+MAX_FILING_BYTES = 30_000_000  # the largest 10-Ks (big banks) are around 20 MB of HTML
+
+
+def _filing_text(raw: str) -> str:
+    raw = _re.sub(r"(?is)<(script|style|ix:header).*?</\1>", " ", raw)
+    raw = _re.sub(r"(?s)<[^>]+>", " ", raw)
+    return _re.sub(r"\s+", " ", _html.unescape(raw)).strip()
+
+
+def business_section(text: str, limit: int = 6000) -> str | None:
+    """Start of "Item 1. Business" in a 10-K's text.
+
+    The heading also appears in the table of contents, where "Item 1A" follows right after it,
+    so the real section is the first heading followed by a long stretch before the next Item 1A."""
+    best, best_len = None, 0
+    for m in _ITEM1.finditer(text):
+        nxt = _ITEM1A.search(text, m.end())
+        length = (nxt.start() if nxt else len(text)) - m.end()
+        if length >= 1500:
+            # The first long one: later matches are cross-references ("see Item 1. Business").
+            best, best_len = m.end(), length
+            break
+    if best is None:
+        return None
+    section = text[best:best + min(best_len, limit)].strip()
+    return section if len(section) >= 200 else None
+
+
+def latest_annual_business(ticker: str) -> dict | None:
+    """{"text", "form", "filed", "url"} for the business section of the latest 10-K, cached 30 days."""
+    cik = cik_for(ticker)
+    if cik is None:
+        return None
+
+    def fetch():
+        sub = _get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json") or {}
+        r = (sub.get("filings") or {}).get("recent") or {}
+        for i, form in enumerate(r.get("form", [])):
+            if form != "10-K":
+                continue
+            acc = r["accessionNumber"][i].replace("-", "")
+            url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{r['primaryDocument'][i]}"
+            raw = _get_text(url)
+            text = business_section(_filing_text(raw)) if raw else None
+            return {"text": text, "form": form, "filed": r["filingDate"][i], "url": url} if text else None
+        return None
+
+    return cached(f"sec:business:{cik}", fetch, ttl=timedelta(days=30), ok=lambda d: d is not None)
+
+
+def _get_text(url: str) -> str | None:
+    """A filing document as text, refusing anything larger than MAX_FILING_BYTES."""
+    with _lock:
+        wait = _MIN_GAP - (time.monotonic() - _last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.monotonic()
+    try:
+        with requests.get(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}, timeout=30, stream=True) as r:
+            if r.status_code != 200:
+                print(f"[sec] {r.status_code} for {url}")
+                return None
+            chunks, size = [], 0
+            for chunk in r.iter_content(65536):
+                size += len(chunk)
+                if size > MAX_FILING_BYTES:
+                    print(f"[sec] filing too large: {url}")
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks).decode(r.encoding or "utf-8", errors="replace")
+    except Exception as e:
+        print(f"[sec] failed {url}: {e}")
+        return None

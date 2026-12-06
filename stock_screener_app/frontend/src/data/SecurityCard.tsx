@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Activity, Bell, LineChart as LineChartIcon, X } from 'lucide-react';
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import CompanyAbout from './CompanyAbout';
 import DataStamp from './DataStamp';
 import { fmtDate, fmtPct, fmtPrice, noData, tone } from './format';
 import { isObj, type Lang, type SecurityCardData } from './types';
@@ -247,16 +248,20 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
           <h3 className="sc-title">{data.type === 'EQUITY' ? (he ? 'מה החברה עושה' : 'What the company does') : he ? 'מה זה' : 'What it is'}</h3>
           {data.sector && <p className="sc-meta">{[data.sector, data.industry].filter(Boolean).join(' · ')}</p>}
           {isFund && fund?.category && <p className="sc-meta">{[fund.category, fund.family].filter(Boolean).join(' · ')}</p>}
-          {data.about_en && (
-            <p className="about-en" dir="ltr" lang="en">{data.about_en}</p>
+          {data.type === 'EQUITY' && data.exchange === 'US' ? (
+            <CompanyAbout ticker={data.ticker} lang={lang} yahooEn={data.about_en} />
+          ) : (
+            <>
+              {data.about_en && <p className="about-en" dir="ltr" lang="en">{data.about_en}</p>}
+              {he && data.about_en && <p className="sc-note">התיאור באנגלית, כפי שהחברה מסרה ל-Yahoo Finance.</p>}
+            </>
           )}
-          {he && data.about_en && <p className="sc-note">התיאור באנגלית, כפי שהחברה מסרה ל-Yahoo Finance.</p>}
           {data.details_available === false && (
             <p className="sc-note">
               {data.details_source === 'SEC EDGAR'
                 ? he
-                  ? 'Yahoo Finance לא מסר כרגע את תיאור החברה. הענף, שווי השוק והמספרים של החברה נלקחו מהדוחות שהיא הגישה לרשות ניירות ערך האמריקאית (SEC).'
-                  : 'Yahoo Finance is not providing the company description right now. The industry, market cap and company numbers come from its filings with the US Securities and Exchange Commission (SEC).'
+                  ? 'Yahoo Finance לא מסר כרגע את פרטי החברה, ולכן הענף, שווי השוק והמספרים של החברה נלקחו מהדוחות שהיא הגישה לרשות ניירות ערך האמריקאית (SEC).'
+                  : 'Yahoo Finance is not providing company details right now, so the industry, market cap and company numbers come from its filings with the US Securities and Exchange Commission (SEC).'
                 : he
                   ? 'Yahoo Finance לא מסר כרגע את פרטי החברה: תיאור, סקטור, שווי שוק, נתונים פיננסיים ותאריך הדוח. המחיר, הביצועים והגרף מעודכנים.'
                   : 'Yahoo Finance is not providing the details right now: description, sector, market cap, financials and report date. Price, performance and the chart are up to date.'}

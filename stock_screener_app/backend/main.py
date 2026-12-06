@@ -72,6 +72,14 @@ def get_security_card(ticker: str):
     data = security.get_security(ticker)
     return data if data else {"ticker": ticker.upper(), "unavailable": True}
 
+@app.get("/api/about/{ticker}")
+def get_company_about(ticker: str):
+    """What a US company does, from the business section of its latest 10-K at SEC EDGAR.
+    about_he is an AI summary of that text (None when the AI is off); about_en is quoted from it."""
+    from backend import company_about
+    data = company_about.get_about(ticker)
+    return data if data else {"ticker": ticker.upper(), "unavailable": True}
+
 @app.get("/api/search")
 def search_securities(q: str = ""):
     """Ticker search by name or symbol (US and Tel Aviv listings only)."""

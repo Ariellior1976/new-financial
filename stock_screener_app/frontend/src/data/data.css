@@ -194,3 +194,5 @@
   .holdings li { grid-template-columns: minmax(0, 9rem) 1fr 3rem; }
 }
 .sc-basis { margin: -0.3rem 0 0.7rem; }
+.about-he { margin: 0; line-height: 1.7; color: var(--text-main); }
+.sc-note a { color: var(--accent); }
