@@ -136,6 +136,12 @@ export interface SecurityCardData extends Sourced {
   about_en: string | null;
   /** False when Yahoo refused the details call: description, sector and financials are unknown, not empty. */
   details_available?: boolean;
+  /** Set when sector, market cap and company numbers were filled from SEC filings. */
+  details_source?: string;
+  /** End of the annual report period the company numbers come from (SEC fallback only). */
+  financials_period_end?: string;
+  /** True when next_earnings is our estimate from last year's filings, not an announced date. */
+  next_earnings_estimated?: boolean;
   benchmark: Benchmark;
   performance: Record<'1y' | '3y' | '5y' | '1y_index' | '3y_index' | '5y_index', number | null>;
   risk: {
