@@ -242,7 +242,7 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
         </section>
       )}
 
-      {(data.about_en || data.sector || data.type === 'EQUITY') && (
+      {(data.about_en || data.sector || data.type === 'EQUITY' || data.details_available === false) && (
         <section className="sc-section">
           <h3 className="sc-title">{data.type === 'EQUITY' ? (he ? 'מה החברה עושה' : 'What the company does') : he ? 'מה זה' : 'What it is'}</h3>
           {data.sector && <p className="sc-meta">{[data.sector, data.industry].filter(Boolean).join(' · ')}</p>}
@@ -251,6 +251,13 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
             <p className="about-en" dir="ltr" lang="en">{data.about_en}</p>
           )}
           {he && data.about_en && <p className="sc-note">התיאור באנגלית, כפי שהחברה מסרה ל-Yahoo Finance.</p>}
+          {data.details_available === false && (
+            <p className="sc-note">
+              {he
+                ? 'Yahoo Finance לא מסר כרגע את פרטי החברה: תיאור, סקטור, שווי שוק, נתונים פיננסיים ותאריך הדוח. המחיר, הביצועים והגרף מעודכנים.'
+                : 'Yahoo Finance is not providing the details right now: description, sector, market cap, financials and report date. Price, performance and the chart are up to date.'}
+            </p>
+          )}
           {onOpenProfile && data.type === 'EQUITY' && (
             <button type="button" className="link-btn" onClick={() => onOpenProfile(data.ticker)}>
               {he ? 'תיאור מורחב בעברית (נכתב על ידי AI)' : 'Longer description (written by AI)'}
@@ -360,7 +367,7 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
           <div className="facts">
             <Fact
               label={<Term id="pe">{he ? 'מכפיל רווח' : 'P/E'}</Term>}
-              value={pe === null ? (he ? 'אין (הפסד)' : 'None (loss)') : pe.toFixed(1)}
+              value={pe !== null ? pe.toFixed(1) : (f.profit_margin_pct ?? 0) < 0 ? (he ? 'אין (הפסד)' : 'None (loss)') : noData(lang)}
               explain={
                 pe === null
                   ? (f.profit_margin_pct ?? 0) < 0
@@ -402,9 +409,11 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
             />
             <Fact
               label={<Term id="dividend">{he ? 'דיבידנד' : 'Dividend'}</Term>}
-              value={f.dividend_yield_pct ? `${f.dividend_yield_pct.toFixed(2)}%` : he ? 'אין' : 'None'}
+              value={f.dividend_yield_pct === null ? noData(lang) : f.dividend_yield_pct ? `${f.dividend_yield_pct.toFixed(2)}%` : he ? 'אין' : 'None'}
               explain={
-                f.dividend_yield_pct
+                f.dividend_yield_pct === null
+                  ? undefined
+                  : f.dividend_yield_pct
                   ? he
                     ? `על השקעה של 10,000 החברה משלמת כ-${Math.round(f.dividend_yield_pct * 100)} בשנה (לפני מס).${f.payout_ratio_pct ? ` היא מחלקת ${f.payout_ratio_pct}% מהרווח.` : ''}`
                     : `On 10,000 invested the company pays about ${Math.round(f.dividend_yield_pct * 100)} a year (before tax).${f.payout_ratio_pct ? ` It pays out ${f.payout_ratio_pct}% of profit.` : ''}`
@@ -448,7 +457,7 @@ function CardBody({ data, lang, profile, onOpenChart, onOpenProfile, extraRisk }
               />
             )}
             <Fact label={he ? 'גודל הקרן' : 'Fund size'} value={fmtCompact(fund.total_assets, data.currency, lang)} />
-            <Fact label={<Term id="dividend">{he ? 'תשואת דיבידנד' : 'Dividend yield'}</Term>} value={fund.dividend_yield_pct ? `${fund.dividend_yield_pct.toFixed(2)}%` : he ? 'אין' : 'None'} />
+            <Fact label={<Term id="dividend">{he ? 'תשואת דיבידנד' : 'Dividend yield'}</Term>} value={fund.dividend_yield_pct === null ? noData(lang) : fund.dividend_yield_pct ? `${fund.dividend_yield_pct.toFixed(2)}%` : he ? 'אין' : 'None'} />
           </div>
           {fund.top_holdings.length > 0 && (
             <>
