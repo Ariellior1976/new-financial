@@ -165,3 +165,37 @@ def test_errors_do_not_echo_the_token_or_body():
     bad["rules"][0]["role"] = "admin"
     res = put(a, 0, bad)
     assert a not in res.text and "admin" not in res.text and json.loads(res.text) == {"detail": "invalid request"}
+
+
+LEARNING = {"answers": {"what-is-investing": [1, 2], "costs": [None, 1]}}
+
+
+def test_learning_progress_is_shared_between_devices():
+    a, b = link(10010), link(10010)
+    assert put(a, 0, {**STATE, "learning": LEARNING}).status_code == 200
+    got = client.get("/api/account/state", headers=auth(b)).json()
+    assert got["state"]["learning"] == LEARNING
+
+
+def test_a_page_without_learning_does_not_erase_it():
+    a = link(11011)
+    v = put(a, 0, {**STATE, "learning": LEARNING}).json()["version"]
+    assert put(a, v, STATE).status_code == 200              # an older page sends rules and portfolio only
+    assert client.get("/api/account/state", headers=auth(a)).json()["state"]["learning"] == LEARNING
+
+
+@pytest.mark.parametrize("learning", [
+    {"answers": {"costs": ["1"]}},                           # string option
+    {"answers": {"costs": [True]}},                          # bool is not an option
+    {"answers": {"costs": [1.5]}},
+    {"answers": {"costs": [10]}},                            # out of range
+    {"answers": {"../etc": [1]}},                            # bad lesson id
+    {"answers": {"costs": [0] * 11}},                        # too many questions
+    {"answers": {f"l{i}": [0] for i in range(61)}},          # too many lessons
+    {"answers": {}, "extra": 1},
+    {"answers": []},
+])
+def test_invalid_learning_is_rejected(learning):
+    a = link(12012)
+    assert put(a, 0, {**STATE, "learning": learning}).status_code == 400
+    assert client.get("/api/account/state", headers=auth(a)).json()["version"] == 0
