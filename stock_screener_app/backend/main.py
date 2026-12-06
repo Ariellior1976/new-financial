@@ -27,6 +27,9 @@ async def startup_event():
     if tg.configured():
         scheduler.add_job(tg.check_all, 'interval', minutes=5, max_instances=1, coalesce=True)
         tg.start_polling()
+        if tg.keepalive_url():
+            scheduler.add_job(tg.ping_self, 'interval', minutes=10, max_instances=1, coalesce=True)
+            print(f"[telegram] keep-alive every 10 minutes: {tg.keepalive_url()}")
     scheduler.start()
 
 # Allow CORS for local React development
@@ -89,13 +92,14 @@ def _device_token(authorization: str | None) -> str:
     return authorization[7:].strip()
 
 @app.get("/api/telegram/status")
-def telegram_status(authorization: str | None = Header(default=None), since: int = 0):
+def telegram_status(authorization: str | None = Header(default=None), since: int = 0,
+                    x_telegram_restore: str | None = Header(default=None)):
     """Whether Telegram is set up on the server, whether this browser is linked, and alerts the server sent since `since`."""
     if not tg.configured():
         return {"configured": False}
     if not authorization:
         return {"configured": True, "linked": False, "known": False}
-    return tg.status(_device_token(authorization), since)
+    return tg.status(_device_token(authorization), since, x_telegram_restore)
 
 @app.post("/api/telegram/link")
 def telegram_link():
@@ -106,9 +110,10 @@ def telegram_link():
     return res
 
 @app.put("/api/telegram/sync")
-def telegram_sync(payload: dict = Body(...), authorization: str | None = Header(default=None)):
+def telegram_sync(payload: dict = Body(...), authorization: str | None = Header(default=None),
+                  x_telegram_restore: str | None = Header(default=None)):
     """The browser's alert rules and a summary of its virtual portfolio."""
-    ok = tg.sync(_device_token(authorization), payload.get("rules"), payload.get("portfolio"), payload.get("lang", "he"))
+    ok = tg.sync(_device_token(authorization), payload.get("rules"), payload.get("portfolio"), payload.get("lang", "he"), x_telegram_restore)
     if not ok:
         raise HTTPException(status_code=404, detail="unknown device")
     return {"ok": True}
