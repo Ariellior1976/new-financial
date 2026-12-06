@@ -27,11 +27,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from backend import account_state
 from backend import alert_rules
 from backend import market_data as md
+from backend import monthly_report
 
 API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
 DB_PATH = os.environ.get("ALERTS_DB", os.path.join(os.path.dirname(__file__), "data", "alerts.db"))
@@ -103,6 +105,11 @@ def _db() -> sqlite3.Connection:
     if "chat_id" not in cols:
         conn.execute("ALTER TABLE fired ADD COLUMN chat_id INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS fired_chat ON fired(chat_id, id)")
+    acols = {r[1] for r in conn.execute("PRAGMA table_info(accounts)")}
+    if "monthly_off" not in acols:
+        conn.execute("ALTER TABLE accounts ADD COLUMN monthly_off INTEGER DEFAULT 0")
+    if "monthly_sent" not in acols:
+        conn.execute("ALTER TABLE accounts ADD COLUMN monthly_sent TEXT")
     return conn
 
 
@@ -382,6 +389,8 @@ def send(chat_id: int, text: str) -> bool:
 
 HELP_HE = ("הבוט שולח התראות שהגדרת באתר.\n"
            "/status: אילו התראות פעילות\n"
+           "/report: הסיכום החודשי עכשיו (התיק מול המדד, שיעורים, דוחות קרובים)\n"
+           "/monthly off: בלי סיכום חודשי. /monthly on: להחזיר\n"
            "/stop: ניתוק הצ'אט מהאתר\n\n"
            "ההתראות מתארות מה קרה בשוק ואינן ייעוץ השקעות.")
 
@@ -439,6 +448,33 @@ def handle_update(u: dict):
         else:
             send(chat_id, "התראות פעילות:\n" + "\n".join(f"• {describe(r)}" for r in rules)
                  + (f"\n\nמכשירים מחוברים: {n}" if n > 1 else ""))
+
+    elif cmd == "/report":
+        with _db() as conn:
+            n = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ?", (chat_id,)).fetchone()[0]
+        if not n:
+            send(chat_id, "הצ'אט הזה לא מחובר לאתר.")
+            return
+        text = report_for(chat_id)
+        send(chat_id, text or "אין עדיין מה לסכם: אין קניות בתיק הווירטואלי ואין תשובות בשיעורים. "
+                              "אחרי שתתחילו באתר, הסיכום יופיע כאן.")
+
+    elif cmd == "/monthly":
+        want = arg.strip().lower()
+        if want not in ("on", "off"):
+            send(chat_id, "/monthly off: בלי סיכום חודשי\n/monthly on: להחזיר אותו")
+            return
+        with _lock, _db() as conn:
+            n = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ?", (chat_id,)).fetchone()[0]
+            if n:
+                conn.execute("INSERT OR IGNORE INTO accounts (chat_id, updated) VALUES (?, ?)", (chat_id, time.time()))
+                conn.execute("UPDATE accounts SET monthly_off = ? WHERE chat_id = ?", (1 if want == "off" else 0, chat_id))
+        if not n:
+            send(chat_id, "הצ'אט הזה לא מחובר לאתר.")
+        elif want == "off":
+            send(chat_id, "הסיכום החודשי כבוי. ההתראות ממשיכות כרגיל. אפשר להחזיר אותו עם /monthly on.")
+        else:
+            send(chat_id, "הסיכום החודשי פעיל. הוא נשלח בתחילת כל חודש. אפשר לקבל אותו עכשיו עם /report.")
 
     elif cmd == "/help":
         send(chat_id, HELP_HE)
@@ -600,3 +636,71 @@ def _deliver(d, events):
     for e in to_send:
         footer = "\n\nמידע בלבד, לא ייעוץ השקעות." if lang == "he" else "\n\nInformation only, not investment advice."
         send(d["chat_id"], f"{e['title'][lang]}\n\n{e['body'][lang]}{footer}")
+
+
+# ---------------------------------------------------------------- the monthly summary
+
+TZ = ZoneInfo("Asia/Jerusalem")
+MONTHLY_DAYS = (1, 2, 3)  # send during the first days of the month, in case the server slept on the 1st
+
+
+def _report_data(states: list[dict]):
+    """Market data and report dates for every holding in the given account states."""
+    symbols, stocks = set(), set()
+    for st in states:
+        pf = (st or {}).get("portfolio")
+        if pf:
+            symbols.update(h["symbol"] for h in pf["holdings"].values() if h["qty"] > 0)
+            stocks.update(monthly_report.held_stocks(pf))
+    market, syms = None, sorted(symbols) or [""]
+    for i in range(0, len(syms), 40):
+        res = md.get_quotes([s for s in syms[i:i + 40] if s])
+        if market is None:
+            market = dict(res, quotes=dict(res["quotes"]))
+        else:
+            market["quotes"].update(res["quotes"])
+    if market and market.get("usd_ils") is None:
+        market = None
+    earnings, estimated = {}, set()
+    if stocks:
+        from backend import security
+        stocks = sorted(stocks)
+        for i in range(0, len(stocks), 30):
+            res = security.get_earnings(stocks[i:i + 30])
+            earnings.update(res["earnings"])
+            estimated.update(res.get("estimated") or [])
+    return market, earnings, estimated
+
+
+def report_for(chat_id: int) -> str | None:
+    with _db() as conn:
+        st = _state_of(conn, chat_id)["state"]
+        a = conn.execute("SELECT lang FROM accounts WHERE chat_id = ?", (chat_id,)).fetchone()
+    market, earnings, estimated = _report_data([st])
+    return monthly_report.build_report(st, market, earnings, (a and a["lang"]) or "he",
+                                       datetime.now(TZ).date(), estimated)
+
+
+def send_monthly(now: datetime | None = None):
+    """Runs daily. On the first days of a month, sends each linked chat its summary once."""
+    if not configured():
+        return
+    now = now or datetime.now(TZ)
+    if now.day not in MONTHLY_DAYS:
+        return
+    month = monthly_report.current_month(now)
+    with _db() as conn:
+        rows = conn.execute("SELECT chat_id, lang, state_json FROM accounts a WHERE COALESCE(monthly_off, 0) = 0 "
+                            "AND COALESCE(monthly_sent, '') != ? AND state_json IS NOT NULL AND EXISTS "
+                            "(SELECT 1 FROM devices d WHERE d.chat_id = a.chat_id)", (month,)).fetchall()
+    if not rows:
+        return
+    states = [json.loads(r["state_json"]) for r in rows]
+    market, earnings, estimated = _report_data(states)
+    for r, st in zip(rows, states):
+        text = monthly_report.build_report(st, market, earnings, r["lang"] or "he", now.date(), estimated)
+        # Mark the month as done even when there is nothing to say, so the account is not checked again.
+        if text and not send(r["chat_id"], text):
+            continue
+        with _lock, _db() as conn:
+            conn.execute("UPDATE accounts SET monthly_sent = ? WHERE chat_id = ?", (month, r["chat_id"]))

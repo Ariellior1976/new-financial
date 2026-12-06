@@ -29,6 +29,8 @@ async def startup_event():
     # Telegram alerts: check every linked browser's rules every 5 minutes (only if a bot token is set)
     if tg.configured():
         scheduler.add_job(tg.check_all, 'interval', minutes=5, max_instances=1, coalesce=True)
+        scheduler.add_job(tg.send_monthly, 'cron', hour=9, minute=7, timezone='Asia/Jerusalem',
+                          max_instances=1, coalesce=True, misfire_grace_time=3600)
         tg.start_polling()
         if tg.keepalive_url():
             scheduler.add_job(tg.ping_self, 'interval', minutes=10, max_instances=1, coalesce=True)
