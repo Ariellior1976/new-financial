@@ -208,6 +208,33 @@ def _highlights(card: dict) -> list[dict]:
     return h
 
 
+def _chart_info(t) -> dict:
+    """Basic quote fields from Yahoo's chart data, in the same keys as Ticker.info.
+
+    From some cloud hosts (Render among them) Yahoo refuses the quoteSummary call behind
+    Ticker.info ("401 Unauthorized", "Invalid Crumb") while the chart call still works.
+    This keeps name, price, daily change and the 52-week range on the card in that case."""
+    try:
+        hist = t.history(period="5d", interval="1d", auto_adjust=False)
+        m = t.history_metadata or {}
+    except Exception:
+        return {}
+    closes = hist["Close"].dropna() if not hist.empty else []
+    out = {
+        "currency": m.get("currency"),
+        "regularMarketPrice": m.get("regularMarketPrice"),
+        "fiftyTwoWeekHigh": m.get("fiftyTwoWeekHigh"),
+        "fiftyTwoWeekLow": m.get("fiftyTwoWeekLow"),
+        "longName": m.get("longName"),
+        "shortName": m.get("shortName"),
+        "quoteType": m.get("instrumentType"),
+        "exchange": m.get("exchangeName"),
+    }
+    if len(closes) >= 2 and float(closes.iloc[-2]):
+        out["regularMarketChangePercent"] = (float(closes.iloc[-1]) / float(closes.iloc[-2]) - 1) * 100
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def get_security(ticker: str) -> dict | None:
     ticker = (ticker or "").upper().strip()
     if not md.valid_ticker(ticker):
@@ -220,6 +247,8 @@ def get_security(ticker: str) -> dict | None:
         except Exception as e:
             print(f"[security] info failed for {ticker}: {e}")
             info = {}
+        if not info.get("regularMarketPrice"):
+            info = {**_chart_info(t), **{k: v for k, v in info.items() if v is not None}}
         history = md.get_price_history(ticker)
         if not history and not info.get("regularMarketPrice"):
             return None
