@@ -17,6 +17,7 @@ Configuration (environment):
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -109,17 +110,57 @@ def create_link() -> dict | None:
     return {"device_token": device_token, "url": f"https://t.me/{username}?start={code}", "bot": username, "expires_in": CODE_TTL}
 
 
-def _device(conn, device_token: str):
+def _device(conn, device_token: str, restore: str | None = None):
     if not device_token or len(device_token) > 100:
         return None
-    return conn.execute("SELECT * FROM devices WHERE token_hash = ?", (_hash(device_token),)).fetchone()
+    d = conn.execute("SELECT * FROM devices WHERE token_hash = ?", (_hash(device_token),)).fetchone()
+    if d is None and restore:
+        d = _restore(conn, device_token, restore)
+    return d
 
 
-def status(device_token: str, since_id: int = 0) -> dict:
+# ---------------------------------------------------------------- surviving a lost database
+# On hosts without a persistent disk (Render's free plan) the SQLite file is gone after every
+# restart. A linked browser keeps a signed "restore" note (chat id + language, bound to its device
+# token), and sends it back; if the server no longer knows the device, it recreates it from the
+# note. Only this server can sign one, and a note is useless without the device token it is bound to.
+
+def _restore_sig(token_hash: str, chat_id: int, lang: str) -> str:
+    key = hashlib.sha256(b"alpha-restore:" + (_token() or "").encode()).digest()
+    return hmac.new(key, f"{token_hash}|{chat_id}|{lang}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _restore_note(d) -> str | None:
+    if d["chat_id"] is None:
+        return None
+    lang = d["lang"] or "he"
+    return f"{d['chat_id']}.{lang}.{_restore_sig(d['token_hash'], d['chat_id'], lang)}"
+
+
+def _restore(conn, device_token: str, note: str):
+    try:
+        chat_s, lang, sig = note.strip()[:120].split(".")
+        chat_id = int(chat_s)
+    except ValueError:
+        return None
+    if lang not in ("he", "en"):
+        return None
+    th = _hash(device_token)
+    if not hmac.compare_digest(sig, _restore_sig(th, chat_id, lang)):
+        return None
+    now = time.time()
+    conn.execute("INSERT OR IGNORE INTO devices (token_hash, chat_id, lang, created_at, linked_at) VALUES (?, ?, ?, ?, ?)",
+                 (th, chat_id, lang, now, now))
+    print("[telegram] restored a linked device from its browser")
+    return conn.execute("SELECT * FROM devices WHERE token_hash = ?", (th,)).fetchone()
+
+
+def status(device_token: str, since_id: int = 0, restore: str | None = None) -> dict:
     if not configured():
         return {"configured": False}
-    with _db() as conn:
-        d = _device(conn, device_token)
+    with _lock, _db() as conn:
+        known_before = conn.execute("SELECT 1 FROM devices WHERE token_hash = ?", (_hash(device_token),)).fetchone() is not None
+        d = _device(conn, device_token, restore)
         if not d:
             return {"configured": True, "linked": False, "known": False, "receiving": _conflict is None}
         rows = conn.execute("SELECT * FROM fired WHERE token_hash = ? AND id > ? ORDER BY id DESC LIMIT 50",
@@ -127,14 +168,14 @@ def status(device_token: str, since_id: int = 0) -> dict:
     fired = [{"id": r["id"], "rule_id": r["rule_id"], "key": r["key"], "at": r["at"], "symbol": r["symbol"],
               "title": json.loads(r["title_json"]), "body": json.loads(r["body_json"])} for r in rows]
     return {"configured": True, "known": True, "linked": d["chat_id"] is not None, "bot": bot_username(),
-            "receiving": _conflict is None, "fired": fired}
+            "receiving": _conflict is None, "fired": fired, "restore": _restore_note(d), "restored": not known_before, "lang": d["lang"] or "he"}
 
 
-def sync(device_token: str, rules, portfolio, lang: str) -> bool:
+def sync(device_token: str, rules, portfolio, lang: str, restore: str | None = None) -> bool:
     clean = alert_rules.clean_rules(rules)
     pf = alert_rules.clean_portfolio(portfolio)
     with _lock, _db() as conn:
-        d = _device(conn, device_token)
+        d = _device(conn, device_token, restore)
         if not d:
             return False
         # Keep keys the server already alerted, so a rule never fires twice across both channels.
@@ -326,6 +367,28 @@ def start_polling():
     _poller = threading.Thread(target=_poll_loop, name="telegram-poller", daemon=True)
     _poller.start()
     print(f"[telegram] polling as @{bot_username()}")
+
+
+# ---------------------------------------------------------------- staying awake
+
+def keepalive_url() -> str | None:
+    """Render's free plan stops a service after about 15 minutes without requests, and then the
+    periodic check stops too. A request to our own public address every 10 minutes counts as
+    traffic. Render sets RENDER_EXTERNAL_URL; KEEPALIVE_URL overrides it, KEEPALIVE=0 turns this off."""
+    if os.environ.get("KEEPALIVE") == "0":
+        return None
+    base = os.environ.get("KEEPALIVE_URL") or os.environ.get("RENDER_EXTERNAL_URL")
+    return base.rstrip("/") + "/api/telegram/status" if base else None
+
+
+def ping_self():
+    url = keepalive_url()
+    if not url:
+        return
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "keepalive"}), timeout=30).read()
+    except Exception as e:
+        print(f"[telegram] keep-alive request failed: {type(e).__name__}")
 
 
 # ---------------------------------------------------------------- the periodic check

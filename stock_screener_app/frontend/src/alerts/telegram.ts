@@ -7,6 +7,8 @@ import { getAlerts, mergeServerFired, useAlerts } from './store';
 
 const TOKEN_KEY = 'alpha-telegram-token';
 const SINCE_KEY = 'alpha-telegram-since';
+// Signed note from the server (chat id + language) that lets it rebuild this link if it lost its database.
+const RESTORE_KEY = 'alpha-telegram-restore';
 
 export interface TelegramStatus {
   configured: boolean;
@@ -15,12 +17,17 @@ export interface TelegramStatus {
   bot?: string;
   /** False when the bot's messages go elsewhere (webhook or another program), so linking cannot finish. */
   receiving?: boolean;
+  restore?: string | null;
+  restored?: boolean;
+  lang?: string;
 }
 
 export const getDeviceToken = () => localStorage.getItem(TOKEN_KEY);
 const auth = () => {
   const t = getDeviceToken();
-  return t ? { Authorization: `Bearer ${t}` } : undefined;
+  if (!t) return undefined;
+  const r = localStorage.getItem(RESTORE_KEY);
+  return r ? { Authorization: `Bearer ${t}`, 'X-Telegram-Restore': r } : { Authorization: `Bearer ${t}` };
 };
 
 export async function fetchStatus(): Promise<TelegramStatus | null> {
@@ -33,7 +40,14 @@ export async function fetchStatus(): Promise<TelegramStatus | null> {
       mergeServerFired(d.fired);
       localStorage.setItem(SINCE_KEY, String(Math.max(since, ...d.fired.map((f: { id: number }) => f.id))));
     }
-    if (d.configured && getDeviceToken() && d.known === false) localStorage.removeItem(TOKEN_KEY);
+    if (d.configured && getDeviceToken() && d.known === false) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(RESTORE_KEY);
+    }
+    if (d.known && typeof d.restore === 'string') localStorage.setItem(RESTORE_KEY, d.restore);
+    if (d.known && d.linked === false) localStorage.removeItem(RESTORE_KEY);
+    // The server had lost this link and rebuilt it: send the rules again right away.
+    if (d.restored && d.linked) syncNow(d.lang === 'en' ? 'en' : 'he');
     return d as TelegramStatus;
   } catch {
     return null;
@@ -46,6 +60,7 @@ export async function startLink(): Promise<string | null> {
     if (typeof res.data?.device_token !== 'string' || typeof res.data?.url !== 'string') return null;
     localStorage.setItem(TOKEN_KEY, res.data.device_token);
     localStorage.setItem(SINCE_KEY, '0');
+    localStorage.removeItem(RESTORE_KEY);
     await syncNow('he');
     return res.data.url as string;
   } catch {
@@ -59,6 +74,7 @@ export async function unlink() {
   } finally {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(SINCE_KEY);
+    localStorage.removeItem(RESTORE_KEY);
   }
 }
 
