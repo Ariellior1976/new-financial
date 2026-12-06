@@ -13,6 +13,8 @@ export interface TelegramStatus {
   linked?: boolean;
   known?: boolean;
   bot?: string;
+  /** False when the bot's messages go elsewhere (webhook or another program), so linking cannot finish. */
+  receiving?: boolean;
 }
 
 export const getDeviceToken = () => localStorage.getItem(TOKEN_KEY);

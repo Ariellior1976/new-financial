@@ -11,6 +11,7 @@ How a browser gets linked:
 Configuration (environment):
   TELEGRAM_BOT_TOKEN  token from @BotFather. Without it the feature reports itself as not configured.
   TELEGRAM_API_BASE   optional, defaults to https://api.telegram.org (overridable for tests).
+  TELEGRAM_DELETE_WEBHOOK  optional, "1" removes a webhook already set on the bot (it blocks polling).
   ALERTS_DB           optional path of the SQLite file, defaults to backend/data/alerts.db.
 """
 from __future__ import annotations
@@ -38,6 +39,9 @@ MAX_PENDING_PER_HOUR = 500
 _lock = threading.Lock()
 _bot_username: str | None = None
 _poller: threading.Thread | None = None
+# Set when Telegram refuses getUpdates (409): a webhook is set on the bot, or another
+# program is already polling it. Messages to the bot (such as Start) then never reach us.
+_conflict: str | None = None
 
 
 def _token() -> str | None:
@@ -117,12 +121,13 @@ def status(device_token: str, since_id: int = 0) -> dict:
     with _db() as conn:
         d = _device(conn, device_token)
         if not d:
-            return {"configured": True, "linked": False, "known": False}
+            return {"configured": True, "linked": False, "known": False, "receiving": _conflict is None}
         rows = conn.execute("SELECT * FROM fired WHERE token_hash = ? AND id > ? ORDER BY id DESC LIMIT 50",
                             (d["token_hash"], since_id)).fetchall()
     fired = [{"id": r["id"], "rule_id": r["rule_id"], "key": r["key"], "at": r["at"], "symbol": r["symbol"],
               "title": json.loads(r["title_json"]), "body": json.loads(r["body_json"])} for r in rows]
-    return {"configured": True, "known": True, "linked": d["chat_id"] is not None, "bot": bot_username(), "fired": fired}
+    return {"configured": True, "known": True, "linked": d["chat_id"] is not None, "bot": bot_username(),
+            "receiving": _conflict is None, "fired": fired}
 
 
 def sync(device_token: str, rules, portfolio, lang: str) -> bool:
@@ -184,6 +189,18 @@ def _call(method: str, params: dict | None = None, timeout: float = 15):
     except urllib.error.HTTPError as e:
         if e.code == 403:  # the user blocked the bot
             return {"blocked": True}
+        if e.code == 409 and method == "getUpdates":
+            global _conflict
+            try:
+                desc = json.loads(e.read().decode()).get("description", "")
+            except Exception:
+                desc = ""
+            if _conflict is None:
+                print("[telegram] getUpdates refused (409): " + (desc or "conflict") + ". "
+                      "The bot has a webhook or another program is polling it, so link requests cannot arrive. "
+                      "Stop the other program, or remove the webhook (deleteWebhook), or set TELEGRAM_DELETE_WEBHOOK=1.")
+            _conflict = desc or "conflict"
+            return None
         print(f"[telegram] {method} failed: HTTP {e.code}")
     except Exception as e:
         print(f"[telegram] {method} failed: {type(e).__name__}")
@@ -278,8 +295,9 @@ def _poll_loop():
     while True:
         updates = _call("getUpdates", {"offset": offset, "timeout": 25, "allowed_updates": '["message"]'}, timeout=35)
         if not isinstance(updates, list):
-            time.sleep(5)
+            time.sleep(30 if _conflict else 5)
             continue
+        _clear_conflict()
         for u in updates:
             offset = max(offset, u.get("update_id", 0) + 1)
             try:
@@ -288,11 +306,23 @@ def _poll_loop():
                 print(f"[telegram] update failed: {type(e).__name__}: {e}")
 
 
+def _clear_conflict():
+    global _conflict
+    if _conflict:
+        print("[telegram] receiving updates again")
+    _conflict = None
+
+
 def start_polling():
     """Long polling, so no public webhook URL is needed. One poller per process."""
     global _poller
     if not configured() or (_poller and _poller.is_alive()):
         return
+    if os.environ.get("TELEGRAM_DELETE_WEBHOOK") == "1":
+        info = _call("getWebhookInfo")
+        if isinstance(info, dict) and info.get("url"):
+            _call("deleteWebhook")
+            print("[telegram] removed the bot's webhook so polling can work")
     _poller = threading.Thread(target=_poll_loop, name="telegram-poller", daemon=True)
     _poller.start()
     print(f"[telegram] polling as @{bot_username()}")

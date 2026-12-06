@@ -52,6 +52,12 @@ export default function TelegramSection({ lang, hasRules }: { lang: Lang; hasRul
             ? 'שליחה לטלגרם לא הוגדרה בשרת הזה. מי שמפעיל את האתר צריך ליצור בוט ב-BotFather ולהגדיר את המשתנה TELEGRAM_BOT_TOKEN.'
             : 'Telegram is not set up on this server. The site operator needs to create a bot with BotFather and set TELEGRAM_BOT_TOKEN.'}
         </p>
+      ) : status.receiving === false && !linked ? (
+        <p className="sc-note">
+          {he
+            ? 'הבוט מוגדר, אבל השרת לא מקבל ממנו הודעות כרגע: תוכנה אחרת משתמשת באותו בוט, או שמוגדר לו webhook. לכן אי אפשר להשלים חיבור. מי שמפעיל את האתר צריך לעצור את התוכנה האחרת או להסיר את ה-webhook.'
+            : 'The bot is set up, but the server is not receiving its messages: another program uses the same bot, or it has a webhook. Linking cannot finish until the site operator stops the other program or removes the webhook.'}
+        </p>
       ) : linked ? (
         <>
           <p className="tg-linked">
