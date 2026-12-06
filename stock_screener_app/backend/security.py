@@ -365,8 +365,9 @@ def _fill_from_sec(card: dict, ticker: str, price: float | None) -> None:
 
 
 def get_earnings(symbols: list[str]) -> dict:
-    """Next expected quarterly report date per stock (Yahoo calendar), for report alerts."""
-    out = {}
+    """Next expected quarterly report date per stock (Yahoo calendar), for report alerts.
+    "estimated" lists the stocks whose date was estimated from SEC filings."""
+    out, estimated = {}, []
     for sym in sorted({s.upper() for s in symbols if md.valid_ticker(s)})[:30]:
         def _fetch(sym=sym):
             try:
@@ -379,6 +380,10 @@ def get_earnings(symbols: list[str]) -> dict:
                     d = (sec_data.summary(sym) or {}).get("next_report_estimate")
                 except Exception:
                     d = None
-            return {"date": d}
-        out[sym] = cached(f"earnings:{sym}", _fetch, ttl=timedelta(hours=12), ok=lambda d: d["date"] is not None)["date"]
-    return {"earnings": out, "source": md.SOURCE, "fetched_at": md.now_iso()}
+                return {"date": d, "estimated": d is not None}
+            return {"date": d, "estimated": False}
+        r = cached(f"earnings2:{sym}", _fetch, ttl=timedelta(hours=12), ok=lambda d: d["date"] is not None)
+        out[sym] = r["date"]
+        if r.get("estimated"):
+            estimated.append(sym)
+    return {"earnings": out, "estimated": estimated, "source": md.SOURCE, "fetched_at": md.now_iso()}
