@@ -416,7 +416,7 @@ def handle_update(u: dict):
                 others = conn.execute("SELECT COUNT(*) FROM devices WHERE chat_id = ? AND token_hash != ?",
                                       (chat_id, d["token_hash"])).fetchone()[0]
         if d and others:
-            send(chat_id, f"מכשיר נוסף חובר. ההתראות והתיק הווירטואלי משותפים עכשיו ל-{others + 1} מכשירים.\n\n" + HELP_HE)
+            send(chat_id, f"מכשיר נוסף חובר. ההתראות, התיק הווירטואלי וההתקדמות בשיעורים משותפים עכשיו ל-{others + 1} מכשירים.\n\n" + HELP_HE)
         elif d:
             send(chat_id, "מחובר. מעכשיו ההתראות שהגדרת באתר יישלחו לכאן, גם כשהאתר סגור. הבדיקה רצה כל 5 דקות.\n\n" + HELP_HE)
         else:

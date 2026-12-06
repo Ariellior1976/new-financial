@@ -67,8 +67,8 @@ export default function TelegramSection({ lang, hasRules }: { lang: Lang; hasRul
           </p>
           <p className="sc-note">
             {he
-              ? `ההתראות והתיק הווירטואלי משותפים לכל המכשירים שמחוברים לצ'אט הזה${account && account.devices > 1 ? ` (${account.devices} מכשירים)` : ''}. כדי להוסיף מכשיר, פותחים בו את האתר ולוחצים שם "חיבור לטלגרם".`
-              : `Alerts and the virtual portfolio are shared by every device linked to this chat${account && account.devices > 1 ? ` (${account.devices} devices)` : ''}. To add a device, open the site there and press "Connect Telegram".`}
+              ? `ההתראות, התיק הווירטואלי וההתקדמות בשיעורים משותפים לכל המכשירים שמחוברים לצ'אט הזה${account && account.devices > 1 ? ` (${account.devices} מכשירים)` : ''}. כדי להוסיף מכשיר, פותחים בו את האתר ולוחצים שם "חיבור לטלגרם".`
+              : `Alerts, the virtual portfolio and lesson progress are shared by every device linked to this chat${account && account.devices > 1 ? ` (${account.devices} devices)` : ''}. To add a device, open the site there and press "Connect Telegram".`}
           </p>
           {account?.backupAt && getBackup() && (
             <div className="tg-backup" role="status">
