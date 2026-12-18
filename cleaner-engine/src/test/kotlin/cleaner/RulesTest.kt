@@ -76,4 +76,7 @@ class RulesTest {
 
     @Test fun `unsupported extension is ignored`() =
         assertEquals(Action.KEEP, decide("/storage/emulated/0/Download/data.bin", 900))
+
+    @Test fun `old backup folder stays whatever its age`() =
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/SdCardBackUp/2009/AMSTERDAM/img1.jpg", 4000))
 }

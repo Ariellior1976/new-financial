@@ -26,6 +26,7 @@ fun sourceOf(path: String): Source {
         inMessenger && segments.any { it == "sent" } -> Source.MESSENGER_SENT
         inMessenger -> Source.MESSENGER_RECEIVED
         "android/media/org.telegram.messenger/" in p -> Source.TELEGRAM
+        "/sdcardbackup/" in p || p.startsWith("sdcardbackup/") -> Source.BACKUP
         "dcim/camera/" in p -> Source.CAMERA
         "pictures/screenshots/" in p || "dcim/screen recordings/" in p -> Source.SCREENSHOT
         "recordings/call/" in p || "/call/" in p && "recordings" in p -> Source.CALL_RECORDING

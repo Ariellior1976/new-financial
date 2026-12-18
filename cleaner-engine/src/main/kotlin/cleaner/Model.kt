@@ -14,6 +14,7 @@ enum class Source {
     TELEGRAM,
     VOICE_RECORDER,
     CALL_RECORDING,
+    BACKUP,
     UNKNOWN,
 }
 

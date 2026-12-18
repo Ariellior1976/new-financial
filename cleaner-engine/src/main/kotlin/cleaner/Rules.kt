@@ -26,6 +26,9 @@ class Rules(
             else Verdict(Action.KEEP, "APK צעיר מהסף")
         }
 
+        // An old backup folder is never deleted by the app. It is moved to the cloud by hand.
+        if (source == Source.BACKUP) return Verdict(Action.KEEP, "גיבוי ישן, להעביר לענן ידנית")
+
         // Rule 1: my own sources stay (audio from recorders is handled by the audio rule).
         if (source in ownSources) return Verdict(Action.KEEP, "מקור שלי")
 
