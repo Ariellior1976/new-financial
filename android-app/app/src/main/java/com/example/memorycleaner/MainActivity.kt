@@ -71,6 +71,7 @@ private fun DryRunScreen() {
     var scanResult by remember { mutableStateOf<List<ScanItem>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(Action.ASK) }
+    var showWork by remember { mutableStateOf(false) }
     var importMessage by remember { mutableStateOf("") }
     var workCount by remember { mutableStateOf(WorkList(context).names().size) }
 
@@ -140,11 +141,19 @@ private fun DryRunScreen() {
             Text("קבצים שזוהו כעבודה בסריקה: ${all.count { it.file.name in workNames }}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Action.ASK, Action.TRASH).forEach { a ->
-                    Button(onClick = { selected = a }, enabled = selected != a) { Text(actionTitle(a)) }
+                    Button(onClick = { selected = a; showWork = false }, enabled = showWork || selected != a) {
+                        Text(actionTitle(a))
+                    }
                 }
+                Button(onClick = { showWork = true }, enabled = !showWork) { Text("עבודה") }
             }
 
-            val group = all.filter { it.verdict.action == selected }
+            val group = if (showWork) all.filter { it.file.name in workNames }
+            else all.filter { it.verdict.action == selected }
+            if (showWork) {
+                val trash = group.count { it.verdict.action == Action.TRASH }
+                Text("מתוך ${group.size} קבצי עבודה: $trash לסל, ${group.size - trash} נשארים")
+            }
             val folders = group
                 .groupBy { it.file.path.substringBeforeLast('/') }
                 .map { (folder, list) -> Triple(folder, list.size, list.sumOf { it.size }) }
@@ -166,7 +175,7 @@ private fun DryRunScreen() {
                     Column {
                         Text(entry.file.name)
                         Text(
-                            "${entry.verdict.reason} · $days ימים · " + Formatter.formatFileSize(context, entry.size),
+"${actionTitle(entry.verdict.action)} · ${entry.verdict.reason} · $days ימים · " + Formatter.formatFileSize(context, entry.size),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
