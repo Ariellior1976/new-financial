@@ -91,4 +91,11 @@ class RulesTest {
         assertEquals(Action.KEEP, decide("/storage/emulated/0/Movies/a.mp4", 900))
         assertEquals(Action.KEEP, decide("/storage/emulated/0/Pictures/b.jpg", 900))
     }
+
+    @Test fun `folders marked for deletion go to trash at any age`() {
+        assertEquals(Action.TRASH, decide("/storage/emulated/0/PhotoEditor/a.jpg", 5))
+        assertEquals(Action.TRASH, decide("/storage/emulated/0/Collage Plus/a.jpg", 5))
+        assertEquals(Action.TRASH, decide("/storage/emulated/0/bitstrips/bitmoji/a.png", 5))
+        assertEquals(Action.TRASH, decide("/storage/emulated/0/DCIM/WhatsApp/a.jpg", 5))
+    }
 }

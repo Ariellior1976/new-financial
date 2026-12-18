@@ -17,6 +17,9 @@ fun kindOf(name: String): MediaKind {
     }
 }
 
+/** Folders the owner chose to delete in full, whatever the age of the files. */
+private val disposableFolders = listOf("/photoeditor/", "/collage plus/", "/bitstrips/", "dcim/whatsapp/")
+
 /** Decides where a file came from, based on its path alone. */
 fun sourceOf(path: String): Source {
     val p = path.replace('\\', '/').lowercase()
@@ -27,6 +30,7 @@ fun sourceOf(path: String): Source {
         inMessenger -> Source.MESSENGER_RECEIVED
         "android/media/org.telegram.messenger/" in p -> Source.TELEGRAM
         "/sdcardbackup/" in p || p.startsWith("sdcardbackup/") -> Source.BACKUP
+        disposableFolders.any { it in p } -> Source.DISPOSABLE
         "dcim/camera/" in p -> Source.CAMERA
         "pictures/screenshots/" in p || "dcim/screen recordings/" in p -> Source.SCREENSHOT
         "recordings/call/" in p || "/call/" in p && "recordings" in p -> Source.CALL_RECORDING

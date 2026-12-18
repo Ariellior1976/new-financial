@@ -16,6 +16,7 @@ enum class Source {
     CALL_RECORDING,
     BACKUP,
     OWN_FOLDER,
+    DISPOSABLE,
     UNKNOWN,
 }
 
