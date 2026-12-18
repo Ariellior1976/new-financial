@@ -1,0 +1,129 @@
+package com.example.memorycleaner
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.text.format.Formatter
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import cleaner.Action
+import cleaner.Rules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.Instant
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme { Surface(Modifier.fillMaxSize()) { DryRunScreen() } }
+            }
+        }
+    }
+}
+
+private val permissions = arrayOf(
+    Manifest.permission.READ_MEDIA_IMAGES,
+    Manifest.permission.READ_MEDIA_VIDEO,
+    Manifest.permission.READ_MEDIA_AUDIO,
+)
+
+private fun actionTitle(a: Action) = when (a) {
+    Action.TRASH -> "היה עובר לסל"
+    Action.ASK -> "דורש אישור ידני"
+    Action.KEEP -> "נשאר"
+}
+
+@Composable
+private fun DryRunScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<ScanItem>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun runScan() {
+        busy = true
+        scope.launch {
+            items = withContext(Dispatchers.IO) {
+                // Work files from exported chats are not loaded yet in this version.
+                MediaScanner(context).scan(Rules(workFileNames = emptySet()))
+            }
+            busy = false
+        }
+    }
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.all { it }) runScan()
+    }
+
+    fun start() {
+        val missing = permissions.any {
+            context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing) launcher.launch(permissions) else runScan()
+    }
+
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("מנקה זיכרון: דוח יבש", style = MaterialTheme.typography.headlineSmall)
+        Text("הסריקה רק מציגה מה היה קורה. שום קובץ לא נמחק ולא משתנה.")
+        Button(onClick = ::start, enabled = !busy) { Text(if (busy) "סורק..." else "סרוק") }
+
+        items?.let { all ->
+            val now = Instant.now()
+            Action.entries.forEach { action ->
+                val group = all.filter { it.verdict.action == action }
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(actionTitle(action))
+                        Text("${group.size} קבצים, " + Formatter.formatFileSize(context, group.sumOf { it.size }))
+                    }
+                }
+            }
+            val shown = all.filter { it.verdict.action != Action.KEEP }
+                .sortedByDescending { it.size }.take(300)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(shown) { item ->
+                    val days = Duration.between(item.file.dateAdded, now).toDays()
+                    Column {
+                        Text(item.file.name)
+                        Text(
+                            "${actionTitle(item.verdict.action)} · ${item.verdict.reason} · $days ימים · " +
+                                Formatter.formatFileSize(context, item.size),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
