@@ -68,13 +68,14 @@ private fun actionTitle(a: Action) = when (a) {
 private fun DryRunScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf<List<ScanItem>?>(null) }
+    var scanResult by remember { mutableStateOf<List<ScanItem>?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(Action.ASK) }
 
     fun runScan() {
         busy = true
         scope.launch {
-            items = withContext(Dispatchers.IO) {
+            scanResult = withContext(Dispatchers.IO) {
                 // Work files from exported chats are not loaded yet in this version.
                 MediaScanner(context).scan(Rules(workFileNames = emptySet()))
             }
@@ -98,7 +99,7 @@ private fun DryRunScreen() {
         Text("הסריקה רק מציגה מה היה קורה. שום קובץ לא נמחק ולא משתנה.")
         Button(onClick = ::start, enabled = !busy) { Text(if (busy) "סורק..." else "סרוק") }
 
-        items?.let { all ->
+        scanResult?.let { all ->
             val now = Instant.now()
             Action.entries.forEach { action ->
                 val group = all.filter { it.verdict.action == action }
@@ -109,16 +110,40 @@ private fun DryRunScreen() {
                     }
                 }
             }
-            val shown = all.filter { it.verdict.action != Action.KEEP }
-                .sortedByDescending { it.size }.take(300)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Action.ASK, Action.TRASH).forEach { a ->
+                    Button(onClick = { selected = a }, enabled = selected != a) { Text(actionTitle(a)) }
+                }
+            }
+
+            val group = all.filter { it.verdict.action == selected }
+            val folders = group
+                .groupBy { it.file.path.substringBeforeLast('/') }
+                .map { (folder, list) -> Triple(folder, list.size, list.sumOf { it.size }) }
+                .sortedByDescending { it.third }
+                .take(15)
+
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(shown) { item ->
-                    val days = Duration.between(item.file.dateAdded, now).toDays()
+                item { Text("תיקיות מובילות", style = MaterialTheme.typography.titleMedium) }
+                items(folders) { folder ->
+                    Text(
+                        "${folder.first.removePrefix("/storage/emulated/0/")} · ${folder.second} קבצים · " +
+                            Formatter.formatFileSize(context, folder.third),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                item { Text("הקבצים הגדולים ביותר", style = MaterialTheme.typography.titleMedium) }
+                items(group.sortedByDescending { it.size }.take(100)) { entry ->
+                    val days = Duration.between(entry.file.dateAdded, now).toDays()
                     Column {
-                        Text(item.file.name)
+                        Text(entry.file.name)
                         Text(
-                            "${actionTitle(item.verdict.action)} · ${item.verdict.reason} · $days ימים · " +
-                                Formatter.formatFileSize(context, item.size),
+                            "${entry.verdict.reason} · $days ימים · " + Formatter.formatFileSize(context, entry.size),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            entry.file.path.substringBeforeLast('/').removePrefix("/storage/emulated/0/"),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
