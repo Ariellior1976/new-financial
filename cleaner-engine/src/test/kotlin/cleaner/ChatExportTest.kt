@@ -49,4 +49,12 @@ class ChatExportTest {
         """.trimIndent()
         assertEquals(emptySet(), ChatExport.workMedia("x", text, tag))
     }
+
+    @Test fun `spelling variants and direction marks`() {
+        val text = "9.9.2026, 19:52 - אבי סער - רכז סינגלובסקי: \u200Fדו\u0027ח.docx (קובץ מצורף)"
+        assertEquals(
+            setOf("דו'ח.docx"),
+            ChatExport.workMedia("x", text, listOf("סינגאלובסקי", "סינגלובסקי")),
+        )
+    }
 }

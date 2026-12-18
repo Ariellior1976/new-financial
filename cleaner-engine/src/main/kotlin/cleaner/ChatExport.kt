@@ -11,8 +11,8 @@ package cleaner
  * been checked against a real export of this phone. Check them with a real file.
  */
 object ChatExport {
-    private const val LRM = '\u200E'
-    private const val RLM = '\u200F'
+    // Invisible direction marks that WhatsApp puts around names and file names.
+    private val directionMarks = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
 
     // "18/12/2026, 14:05 - Name: text", "12/18/26, 2:05 PM - Name: text"
     private val androidHeader = Regex(
@@ -29,11 +29,15 @@ object ChatExport {
     )
     private val attachedTagged = Regex("""<(?:attached|מצורף|צורף):\s*(.+?)>""")
 
-    fun workMedia(chatTitle: String, text: String, tag: String): Set<String> {
-        val chatIsWork = tag in chatTitle
+    fun workMedia(chatTitle: String, text: String, tag: String): Set<String> =
+        workMedia(chatTitle, text, listOf(tag))
+
+    /** [tags] lets the caller list spelling variants, for example with and without the aleph. */
+    fun workMedia(chatTitle: String, text: String, tags: List<String>): Set<String> {
+        val chatIsWork = tags.any { it in chatTitle }
         val result = linkedSetOf<String>()
         for (raw in text.lineSequence()) {
-            val line = raw.replace(LRM.toString(), "").replace(RLM.toString(), "")
+            val line = directionMarks.replace(raw, "")
             val body = androidHeader.matchEntire(line)?.groupValues?.get(1)
                 ?: iosHeader.matchEntire(line)?.groupValues?.get(1)
                 ?: continue
@@ -44,7 +48,7 @@ object ChatExport {
             val file = attachedFileFirst.find(message)?.groupValues?.get(1)
                 ?: attachedTagged.find(message)?.groupValues?.get(1)
                 ?: continue
-            if (chatIsWork || tag in sender) result += file.trim()
+            if (chatIsWork || tags.any { it in sender }) result += file.trim()
         }
         return result
     }
