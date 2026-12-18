@@ -65,7 +65,7 @@ class Rules(
 
     private companion object {
         val ownSources = setOf(
-            Source.CAMERA, Source.SCREENSHOT, Source.DOWNLOAD, Source.MESSENGER_SENT,
+            Source.CAMERA, Source.SCREENSHOT, Source.DOWNLOAD, Source.MESSENGER_SENT, Source.OWN_FOLDER,
         )
     }
 }

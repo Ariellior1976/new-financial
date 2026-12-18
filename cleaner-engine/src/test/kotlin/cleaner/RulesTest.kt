@@ -79,4 +79,16 @@ class RulesTest {
 
     @Test fun `old backup folder stays whatever its age`() =
         assertEquals(Action.KEEP, decide("/storage/emulated/0/SdCardBackUp/2009/AMSTERDAM/img1.jpg", 4000))
+
+    @Test fun `editing app exports stay`() {
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/Movies/KineMaster/km_1.mp4", 900))
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/Movies/Videoleap/v.mp4", 900))
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/Pictures/Photo Editor/p.jpg", 900))
+    }
+
+    @Test fun `instagram movies and pictures stay`() {
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/Movies/Instagram/i.mp4", 900))
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/Movies/a.mp4", 900))
+        assertEquals(Action.KEEP, decide("/storage/emulated/0/Pictures/b.jpg", 900))
+    }
 }

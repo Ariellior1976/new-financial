@@ -32,6 +32,7 @@ fun sourceOf(path: String): Source {
         "recordings/call/" in p || "/call/" in p && "recordings" in p -> Source.CALL_RECORDING
         "recordings/voice recorder/" in p || "/voice recorder/" in p -> Source.VOICE_RECORDER
         "/download/" in p -> Source.DOWNLOAD
+        "/movies/" in p || "/pictures/" in p -> Source.OWN_FOLDER
         else -> Source.UNKNOWN
     }
 }

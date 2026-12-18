@@ -15,6 +15,7 @@ enum class Source {
     VOICE_RECORDER,
     CALL_RECORDING,
     BACKUP,
+    OWN_FOLDER,
     UNKNOWN,
 }
 
