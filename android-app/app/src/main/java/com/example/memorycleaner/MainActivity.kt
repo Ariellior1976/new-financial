@@ -71,13 +71,14 @@ private fun DryRunScreen() {
     var scanResult by remember { mutableStateOf<List<ScanItem>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(Action.ASK) }
+    var importMessage by remember { mutableStateOf("") }
+    var workCount by remember { mutableStateOf(WorkList(context).names().size) }
 
     fun runScan() {
         busy = true
         scope.launch {
             scanResult = withContext(Dispatchers.IO) {
-                // Work files from exported chats are not loaded yet in this version.
-                MediaScanner(context).scan(Rules(workFileNames = emptySet()))
+                MediaScanner(context).scan(Rules(workFileNames = WorkList(context).names()))
             }
             busy = false
         }
@@ -85,6 +86,21 @@ private fun DryRunScreen() {
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) runScan()
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                importMessage = try {
+                    val r = withContext(Dispatchers.IO) { ChatImporter.importZip(context, uri) }
+                    workCount = r.total
+                    "זוהו ${r.found} קבצי עבודה, ${r.added} חדשים. סך הכול ${r.total}."
+                } catch (e: Exception) {
+                    "הייבוא נכשל: ${e.message}"
+                }
+                if (scanResult != null) runScan()
+            }
+        }
     }
 
     fun start() {
@@ -97,7 +113,13 @@ private fun DryRunScreen() {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("מנקה זיכרון: דוח יבש", style = MaterialTheme.typography.headlineSmall)
         Text("הסריקה רק מציגה מה היה קורה. שום קובץ לא נמחק ולא משתנה.")
-        Button(onClick = ::start, enabled = !busy) { Text(if (busy) "סורק..." else "סרוק") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = ::start, enabled = !busy) { Text(if (busy) "סורק..." else "סרוק") }
+            Button(onClick = {
+                importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            }) { Text("ייבוא צ'אט עבודה (zip)") }
+        }
+        Text("קבצי עבודה ידועים: $workCount" + if (importMessage.isNotEmpty()) "\n$importMessage" else "")
 
         scanResult?.let { all ->
             val now = Instant.now()
@@ -114,6 +136,8 @@ private fun DryRunScreen() {
                 }
             }
 
+            val workNames = WorkList(context).names()
+            Text("קבצים שזוהו כעבודה בסריקה: ${all.count { it.file.name in workNames }}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Action.ASK, Action.TRASH).forEach { a ->
                     Button(onClick = { selected = a }, enabled = selected != a) { Text(actionTitle(a)) }
