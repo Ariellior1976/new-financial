@@ -103,7 +103,10 @@ private fun DryRunScreen() {
             val now = Instant.now()
             Action.entries.forEach { action ->
                 val group = all.filter { it.verdict.action == action }
-                Card(Modifier.fillMaxWidth()) {
+                Card(
+                    onClick = { if (action != Action.KEEP) selected = action },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(actionTitle(action))
                         Text("${group.size} קבצים, " + Formatter.formatFileSize(context, group.sumOf { it.size }))
