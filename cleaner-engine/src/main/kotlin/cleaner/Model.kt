@@ -37,4 +37,6 @@ data class Thresholds(
     val documents: Duration = Duration.ofDays(365),
     val audio: Duration = Duration.ofDays(90),
     val apk: Duration = Duration.ofDays(90),
+    /** Documents that came from work chats go earlier than other documents. */
+    val workDocuments: Duration = Duration.ofDays(90),
 )

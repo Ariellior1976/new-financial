@@ -40,7 +40,7 @@ class Rules(
         }
 
         // Rule 3: younger than the threshold stays.
-        if (age < thresholdFor(kind)) return Verdict(Action.KEEP, "צעיר מהסף")
+        if (age < thresholdFor(kind, file.name)) return Verdict(Action.KEEP, "צעיר מהסף")
 
         // Rule 4: received through a messenger, identified, older than the threshold.
         if (source == Source.MESSENGER_RECEIVED) return Verdict(Action.TRASH, "התקבל בצ'אט ועבר את הסף")
@@ -57,9 +57,9 @@ class Rules(
         return Verdict(Action.ASK, if (source == Source.TELEGRAM) "טלגרם, אין הפרדת נשלח" else "מקור לא מזוהה")
     }
 
-    private fun thresholdFor(kind: MediaKind): Duration = when (kind) {
+    private fun thresholdFor(kind: MediaKind, name: String): Duration = when (kind) {
         MediaKind.IMAGE, MediaKind.VIDEO -> thresholds.media
-        MediaKind.DOCUMENT -> thresholds.documents
+        MediaKind.DOCUMENT -> if (name in workFileNames) thresholds.workDocuments else thresholds.documents
         MediaKind.AUDIO -> thresholds.audio
         MediaKind.APK -> thresholds.apk
         MediaKind.OTHER -> Duration.ofDays(Long.MAX_VALUE / 86_400 / 2)

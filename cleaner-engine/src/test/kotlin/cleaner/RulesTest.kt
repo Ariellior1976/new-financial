@@ -98,4 +98,11 @@ class RulesTest {
         assertEquals(Action.TRASH, decide("/storage/emulated/0/bitstrips/bitmoji/a.png", 5))
         assertEquals(Action.TRASH, decide("/storage/emulated/0/DCIM/WhatsApp/a.jpg", 5))
     }
+
+    @Test fun `work document goes after 90 days, other documents after a year`() {
+        val p = "$wa/WhatsApp Documents/summary.docx"
+        assertEquals(Action.TRASH, decide(p, 100, setOf("summary.docx")))
+        assertEquals(Action.KEEP, decide(p, 100))
+        assertEquals(Action.KEEP, decide(p, 80, setOf("summary.docx")))
+    }
 }
