@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7 סקילים לאינפוגרפיקה ומפת חשיבה</title>
+<meta name="claude:search" content="עמוד השוואה של 7 סקילים ליצירת אינפוגרפיקה ומפת חשיבה לכלי ניקוי זיכרון בסמסונג S24 Ultra. לכל סקיל יש כרטיס עם דוגמה קטנה, יתרונות, מגבלות וקישור ל-skills.sh. הבחירה נעשית במספר 1 עד 7.">
+<style>
+  :root{--bg:#eef1f6;--ink:#1d1d1b;--mut:#6b6a64;--card:#fff;--line:#e2dfd6;--acc:#1f5eff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",Arial,sans-serif}
+  header{padding:28px 20px 8px;max-width:1100px;margin:auto}
+  h1{margin:0 0 6px;font-size:26px}
+  header p{margin:0;color:var(--mut)}
+  .note{max-width:1100px;margin:12px auto 0;padding:10px 20px;color:var(--mut);font-size:14px}
+  main{max-width:1100px;margin:auto;padding:12px 20px 60px;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  .top{display:flex;align-items:center;gap:10px}
+  .num{flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700}
+  .top h2{margin:0;font-size:17px;line-height:1.2;direction:ltr;text-align:left;flex:1}
+  .meta{font-size:13px;color:var(--mut)}
+  .demo{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fafafa}
+  .demo svg{display:block;width:100%;height:auto}
+  pre{margin:0;padding:10px;direction:ltr;text-align:left;font-size:12px;line-height:1.45;overflow:auto;background:#17181c;color:#d8dbe2;border-radius:10px;max-height:150px}
+  ul{margin:0;padding:0 18px 0 0;font-size:14px}
+  li{margin:2px 0}
+  .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:#eef2ff;color:#2a45b8}
+  .tag.warn{background:#fff1e6;color:#a4510f}
+  a{color:var(--acc)}
+  footer{max-width:1100px;margin:auto;padding:0 20px 40px}
+  footer b{font-size:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>7 סקילים לאינפוגרפיקה: כלי ניקוי זיכרון ל-S24 Ultra</h1>
+  <p>המשימה: מפת חשיבה ותרשים זרימה עם מה למחוק, איך, מה להשאיר, איפה, וסדר העבודה.</p>
+</header>
+<p class="note">הדוגמאות הן סקיצות קטנות בסגנון של כל סקיל, שנבנו ידנית לפי ההוראות שלו. לא הרצתי את הצינור המלא של אף סקיל (חלקם דורשים מחולל תמונות חיצוני שלא זמין בסביבה הזו). בדוגמאות יש כיווני טקסט מעורבים, וזה בכוונה, כדי לראות איך כל גישה מתמודדת עם עברית.</p>
+<main id="grid"></main>
+<footer><b>איזה מספר בוחרים? כתוב לי 1 עד 7 ואני מתחיל לבנות.</b></footer>
+
+<script>
+const BR = ["מה למחוק","מה להשאיר","איך למחוק","סדר עבודה"];
+function mind(o){
+  const w=360,h=220,cx=180,cy=110;
+  const pos=[[60,45],[300,45],[60,175],[300,175]];
+  let s=`<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" style="background:${o.bg}">`;
+  if(o.extra) s+=o.extra;
+  pos.forEach((p,i)=>{
+    s+=`<path d="M${cx} ${cy} Q ${(cx+p[0])/2} ${cy-(i<2?30:-30)} ${p[0]} ${p[1]}" stroke="${o.line}" stroke-width="${o.lw||2}" fill="none" ${o.dash?'stroke-dasharray="5 4"':''}/>`;
+    s+=`<rect x="${p[0]-46}" y="${p[1]-15}" width="92" height="30" rx="${o.r}" fill="${o.box[i%o.box.length]}" stroke="${o.stroke||'none'}" stroke-width="1.5"/>`;
+    s+=`<text x="${p[0]}" y="${p[1]+5}" text-anchor="middle" font-size="13" font-weight="600" fill="${o.tx}" font-family="${o.font||'sans-serif'}">${BR[i]}</text>`;
+  });
+  s+=`<rect x="${cx-58}" y="${cy-22}" width="116" height="44" rx="${o.r+4}" fill="${o.center}" stroke="${o.stroke||'none'}" stroke-width="1.5"/>`;
+  s+=`<text x="${cx}" y="${cy-3}" text-anchor="middle" font-size="13" font-weight="700" fill="${o.ctx}" font-family="${o.font||'sans-serif'}">מנקה זיכרון</text>`;
+  s+=`<text x="${cx}" y="${cy+13}" text-anchor="middle" font-size="11" fill="${o.ctx}" font-family="${o.font||'sans-serif'}">Galaxy S24 Ultra</text>`;
+  return s+`</svg>`;
+}
+const skills=[
+ {n:1,name:"canvas-design",pub:"anthropics",inst:"156,155",url:"https://skills.sh/anthropics/skills/canvas-design",
+  sum:"יוצר פוסטר או יצירה חזותית ב-PNG או PDF, עם 'פילוסופיית עיצוב' ומעט מאוד טקסט.",
+  demo:mind({bg:"#0f172a",line:"#64748b",box:["#1e293b"],center:"#f59e0b",ctx:"#0f172a",tx:"#e2e8f0",r:4,lw:1.5,
+     extra:`<circle cx="30" cy="200" r="60" fill="#1e293b" opacity=".6"/><circle cx="340" cy="20" r="50" fill="#f59e0b" opacity=".12"/>`}),
+  pros:["תוצאה אמנותית ונקייה, מוכנה כתמונה","זמין כבר בסשן הזה"],
+  cons:["מתוכנן ל-90% ויזואלי ו-10% טקסט, ואנחנו צריכים הרבה טקסט","לא מיועד לתרשים זרימה מדויק"]},
+ {n:2,name:"design-doc-mermaid",pub:"spillwavesolutions",inst:"124,192",url:"https://skills.sh/spillwavesolutions/design-doc-mermaid/design-doc-mermaid",
+  sum:"כותב תרשימי Mermaid (זרימה, רצף, מצבים, ארכיטקטורה) מטקסט או מקוד.",
+  code:"flowchart TD\n  A[סריקת המכשיר] --> B{סוג קובץ}\n  B -->|cache| C[מחיקה בטוחה]\n  B -->|הורדות ישנות| D[אישור משתמש]\n  B -->|תמונות| E[השארה]\n  C --> F[דוח סיכום]\n  D --> F",
+  pros:["תרשימי זרימה מדויקים ואפשר לשמור בגיט","קל לעריכה ולגרסאות"],
+  cons:["מראה טכני, לא אינפוגרפיקה מעוצבת","עברית וכיוון RTL דורשים תיקונים ידניים"]},
+ {n:3,name:"excalidraw-diagram-generator",pub:"github / awesome-copilot",inst:"35,580",url:"https://skills.sh/github/awesome-copilot/excalidraw-diagram-generator",
+  sum:"יוצר קובצי .excalidraw שנפתחים באתר Excalidraw, כולל מפות חשיבה ותרשימי זרימה.",
+  demo:mind({bg:"#fffef8",line:"#222",box:["#ffec99","#b2f2bb","#ffc9c9","#a5d8ff"],center:"#fff",ctx:"#222",tx:"#222",r:14,stroke:"#222",dash:false,font:"'Comic Sans MS',cursive"}),
+  pros:["מראה של שרטוט ביד, ידידותי","אפשר לערוך אחר כך באתר"],
+  cons:["הפלט הוא קובץ JSON, לא תמונה מוכנה","פחות מתאים לאינפוגרפיקה מלוטשת"]},
+ {n:4,name:"diagram-design",pub:"cathrynlavery",inst:"48,187",url:"https://skills.sh/cathrynlavery/diagram-design/diagram-design",
+  sum:"54 סוגי תרשימים כ-HTML/SVG בעיצוב עריכתי, עם יצוא ל-PNG ו-PDF ובדיקות גאומטריה.",
+  demo:mind({bg:"#faf8f3",line:"#b9b4a6",box:["#fff"],center:"#1d1d1b",ctx:"#faf8f3",tx:"#1d1d1b",r:3,stroke:"#d6d1c2",lw:1.2}),
+  pros:["מכסה גם מפת חשיבה וגם תרשים זרימה, כולל swimlane ו-timeline","פלט מדויק שאפשר לבדוק, עם יצוא תמונה"],
+  cons:["הסקיל גדול (410 שורות) ודורש סקריפטים שהוא מביא","סגנון עריכתי מינימלי, פחות צבעוני"]},
+ {n:5,name:"baoyu-infographic",pub:"jimliu",inst:"34,753",url:"https://skills.sh/jimliu/baoyu-skills/baoyu-infographic",
+  sum:"אינפוגרפיקה אמיתית: 21 מבנים כפול 22 סגנונות, עם המלצה על שילוב לפי התוכן.",
+  demo:mind({bg:"#eaf4ff",line:"#2563eb",box:["#fecaca","#bbf7d0","#fde68a","#c7d2fe"],center:"#2563eb",ctx:"#fff",tx:"#111",r:16,lw:3}),
+  pros:["הכי קרוב למה שביקשת: אינפוגרפיקה על תוכן","בוחר מבנה וסגנון לפי החומר"],
+  cons:["מייצר תמונה דרך מחולל תמונות חיצוני, ואין כזה בסביבה הזו","טקסט בעברית בתמונות מחוללות לא תמיד נכון"],warn:true},
+ {n:6,name:"baoyu-xhs-images",pub:"jimliu",inst:"32,750",url:"https://skills.sh/jimliu/baoyu-skills/baoyu-xhs-images",
+  sum:"סדרת 1 עד 10 כרטיסי תמונה בסגנון קריקטורה לרשתות חברתיות (בעיקר סינית).",
+  demo:mind({bg:"#fff4e5",line:"#fb923c",box:["#fed7aa","#fecdd3","#d9f99d","#bae6fd"],center:"#fb923c",ctx:"#fff",tx:"#431407",r:18,lw:3}),
+  pros:["סגנון חם ונגיש","מפרק תוכן לכרטיסים"],
+  cons:["מיועד לפוסטים, לא לתכנון הנדסי","גם הוא דורש מחולל תמונות"],warn:true},
+ {n:7,name:"Adobe Express visual design",pub:"Adobe (מותקן בסשן)",inst:"לא מפורסם",url:"https://skills.sh",
+  sum:"כותב את העיצוב כ-HTML עם פלטות וגופנים מומלצים, ואפשר לייצא ל-Express, PDF או תמונה.",
+  demo:mind({bg:"#ffffff",line:"#7c3aed",box:["#ede9fe","#dcfce7","#ffedd5","#e0f2fe"],center:"#7c3aed",ctx:"#fff",tx:"#1e1b4b",r:10,lw:2.5}),
+  pros:["מותאם לאינפוגרפיקה, עם גופנים שתומכים בעברית","שולט מלא בטקסט ובכיוון RTL כי הכול HTML"],
+  cons:["הייצוא ל-Express דורש חיבור שלא תמיד זמין","בלי קישור ב-skills.sh, זה סקיל מקומי"]}
+];
+const g=document.getElementById("grid");
+skills.forEach(s=>{
+  const c=document.createElement("section");c.className="card";
+  c.innerHTML=`<div class="top"><div class="num">${s.n}</div><h2>${s.name}</h2></div>
+  <div class="meta">${s.pub} · ${s.inst} התקנות ${s.warn?'<span class="tag warn">דורש מחולל תמונות</span>':'<span class="tag">אפשר להריץ כאן</span>'}</div>
+  <div>${s.sum}</div>
+  ${s.demo?`<div class="demo">${s.demo}</div>`:`<pre></pre>`}
+  <ul>${s.pros.map(x=>`<li>${x}</li>`).join("")}${s.cons.map(x=>`<li style="color:#8a4b12">${x}</li>`).join("")}</ul>
+  <a href="${s.url}" target="_blank" rel="noopener">${s.url.replace('https://','')}</a>`;
+  if(s.code) c.querySelector("pre").textContent=s.code;
+  g.appendChild(c);
+});
+</script>
+</body>
+</html>
