@@ -13,6 +13,7 @@ Configuration (environment):
   TELEGRAM_API_BASE   optional, defaults to https://api.telegram.org (overridable for tests).
   TELEGRAM_DELETE_WEBHOOK  optional, "1" removes a webhook already set on the bot (it blocks polling).
   ALERTS_DB           optional path of the SQLite file, defaults to backend/data/alerts.db.
+  TURSO_DATABASE_URL, TURSO_AUTH_TOKEN  optional: keep the data in Turso Cloud instead (see store.py).
 """
 from __future__ import annotations
 
@@ -21,7 +22,6 @@ import hmac
 import json
 import os
 import secrets
-import sqlite3
 import threading
 import time
 import urllib.error
@@ -32,6 +32,7 @@ from datetime import date
 from backend import account_state
 from backend import alert_rules
 from backend import market_data as md
+from backend import store
 
 API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
 DB_PATH = os.environ.get("ALERTS_DB", os.path.join(os.path.dirname(__file__), "data", "alerts.db"))
@@ -60,11 +61,22 @@ def _hash(device_token: str) -> str:
 
 # ---------------------------------------------------------------- storage
 
-def _db() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL")  # the poller thread and API requests write together
+_schema_ready: str | None = None
+
+
+def _db():
+    """A connection to the store (see store.py). The tables are created once per process and target."""
+    global _schema_ready
+    conn = store.connect(DB_PATH)
+    target = store.remote_url() or DB_PATH
+    if _schema_ready != target:
+        _create_schema(conn)
+        conn.commit()
+        _schema_ready = target
+    return conn
+
+
+def _create_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS devices (
         token_hash TEXT PRIMARY KEY,
         chat_id INTEGER,
@@ -103,7 +115,6 @@ def _db() -> sqlite3.Connection:
     if "chat_id" not in cols:
         conn.execute("ALTER TABLE fired ADD COLUMN chat_id INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS fired_chat ON fired(chat_id, id)")
-    return conn
 
 
 def create_link() -> dict | None:

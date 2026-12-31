@@ -12,6 +12,7 @@ import backend.news_engine as news_engine
 import backend.screener as screener
 import backend.market_data as md
 import backend.telegram_alerts as tg
+from backend import store
 from backend.ai_guard import RULES, clean_json, safe_text
 
 app = FastAPI(title="Advanced Stock Screener API")
@@ -28,6 +29,7 @@ async def startup_event():
     scheduler.add_job(news_engine.create_edition, 'cron', hour=22, minute=0)
     # Telegram alerts: check every linked browser's rules every 5 minutes (only if a bot token is set)
     if tg.configured():
+        print(f"[telegram] storage: {store.describe()}")
         scheduler.add_job(tg.check_all, 'interval', minutes=5, max_instances=1, coalesce=True)
         tg.start_polling()
         if tg.keepalive_url():
