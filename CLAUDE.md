@@ -25,6 +25,7 @@ and load the matching one **before** writing code or files:
 | Animate a logo (bounce, pulse, wiggle, loop) → Lottie / GIF / MP4 | `wiggle` |
 | Vector animation from a prompt, screenshot or sketch (Lottie JSON) | `text-to-lottie` |
 | 3D: character motion, glTF clips, morph targets, camera moves | `threejs-animation` |
+| 3D renders and scenes: Blender, Poly Haven, Hunyuan3D, UniRig, MapAnything | `3d-pipeline` |
 | Programmatic video, kinetic typography, explainers, captions | Remotion plugin (if enabled) |
 | Presentations / slide decks | the slides/pptx skill or deck artifact type; add GSAP for animated web slides |
 
